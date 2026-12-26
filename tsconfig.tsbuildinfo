@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/core/bpmnEngine.d.mts","./src/core/share.ts","./src/core/templates.d.mts","./src/core/types.ts"],"version":"5.8.3"}

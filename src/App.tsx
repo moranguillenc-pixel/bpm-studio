@@ -1,0 +1,770 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import BpmnModeler from 'bpmn-js/lib/Modeler';
+import {
+  AlertTriangle,
+  Bot,
+  CheckCircle2,
+  Copy,
+  Download,
+  FileCode2,
+  FileText,
+  FolderOpen,
+  Image as ImageIcon,
+  Maximize2,
+  PanelRightClose,
+  PanelRightOpen,
+  Presentation,
+  Redo2,
+  Share2,
+  ShieldCheck,
+  SlidersHorizontal,
+  Undo2,
+  X,
+  ZoomIn,
+  ZoomOut
+} from 'lucide-react';
+import {
+  generateBpmnXml,
+  generateMarkdownDoc,
+  validateBpmnXml
+} from './core/bpmnEngine.mjs';
+import {
+  decodeDiagramFromHash,
+  encodeDiagramToHash,
+  loadDiagramLocal,
+  saveDiagramLocal
+} from './core/share';
+import { BPMN_TEMPLATES } from './core/templates.mjs';
+import type { BpmnSpec, ValidationIssue } from './core/types';
+
+type DrawerTab = 'props' | 'validate' | 'docs' | 'ai';
+
+interface SelectedInfo {
+  id: string;
+  type: string;
+  name: string;
+  documentation: string;
+  rawElement: any;
+}
+
+const DEFAULT_TEMPLATE = BPMN_TEMPLATES[0];
+
+const MCP_SNIPPET = `{
+  "mcpServers": {
+    "bpm-studio": {
+      "command": "node",
+      "args": ["/home/carlosmg/.gemini/antigravity/scratch/bpm-studio/server/mcp-server.mjs"]
+    }
+  }
+}`;
+
+function downloadText(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function slugify(name: string) {
+  return (
+    name
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'diagrama-bpmn'
+  );
+}
+
+export default function App() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const modelerRef = useRef<any>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [processName, setProcessName] = useState(DEFAULT_TEMPLATE.spec.name);
+  const processNameRef = useRef(DEFAULT_TEMPLATE.spec.name);
+  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [presenting, setPresenting] = useState(false);
+  const [lastSaved, setLastSaved] = useState<string | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const [activeTab, setActiveTab] = useState<DrawerTab>('props');
+  const [selected, setSelected] = useState<SelectedInfo | null>(null);
+  const [issues, setIssues] = useState<ValidationIssue[]>([]);
+  const [docMarkdown, setDocMarkdown] = useState('');
+  const [specJson, setSpecJson] = useState(() =>
+    JSON.stringify(DEFAULT_TEMPLATE.spec, null, 2)
+  );
+  const [specError, setSpecError] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 2800);
+  };
+
+  const syncAnalysis = async (persist = false) => {
+    const modeler = modelerRef.current;
+    if (!modeler) return;
+    try {
+      const { xml } = await modeler.saveXML({ format: true });
+      if (!xml) return;
+      setIssues(validateBpmnXml(xml));
+      const summary = generateMarkdownDoc(xml);
+      setDocMarkdown(summary.markdown);
+      if (persist) {
+        if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = window.setTimeout(() => {
+          saveDiagramLocal(processNameRef.current, xml);
+          setLastSaved(
+            new Date().toLocaleTimeString('es-PE', {
+              hour: '2-digit',
+              minute: '2-digit'
+            })
+          );
+        }, 350);
+      }
+    } catch {
+      // Ignore transient states during import
+    }
+  };
+
+  const fitViewport = (modeler: any) => {
+    const canvas = modeler?.get('canvas');
+    if (!canvas) return;
+    canvas.zoom('fit-viewport', 'auto');
+    const viewbox = canvas.viewbox();
+    if (!viewbox || !viewbox.outer || !viewbox.inner) return;
+    const padLeft = 86;
+    const padRight = 28;
+    const padTop = 32;
+    const padBottom = 56;
+    const availW = Math.max(120, viewbox.outer.width - padLeft - padRight);
+    const availH = Math.max(120, viewbox.outer.height - padTop - padBottom);
+    const scale = Math.min(availW / viewbox.inner.width, availH / viewbox.inner.height, 1.15);
+    canvas.viewbox({
+      x: viewbox.inner.x - padLeft / scale,
+      y: viewbox.inner.y - (viewbox.outer.height / scale - viewbox.inner.height) / 2,
+      width: viewbox.outer.width / scale,
+      height: viewbox.outer.height / scale
+    });
+  };
+
+  const importXml = async (xml: string, fit = true, isCancelled?: () => boolean) => {
+    const modeler = modelerRef.current;
+    if (!modeler || isCancelled?.()) return;
+    await modeler.importXML(xml);
+    if (isCancelled?.() || modelerRef.current !== modeler) return;
+    if (fit) {
+      fitViewport(modeler);
+    }
+    await syncAnalysis();
+  };
+
+  useEffect(() => {
+    processNameRef.current = processName;
+  }, [processName]);
+
+  useEffect(() => {
+    if (!presenting) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPresenting(false);
+    };
+    window.addEventListener('keydown', onKey);
+    window.setTimeout(() => fitViewport(modelerRef.current), 60);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [presenting]);
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    let cancelled = false;
+
+    const modeler = new BpmnModeler({
+      container: containerRef.current
+    });
+    modelerRef.current = modeler;
+
+    const eventBus = modeler.get<any>('eventBus');
+
+    const handleSelection = (e: any) => {
+      if (cancelled) return;
+      const el = e.newSelection?.[0];
+      if (!el || !el.businessObject) {
+        setSelected(null);
+        return;
+      }
+      const bo = el.businessObject;
+      const docText = bo.documentation?.[0]?.text ?? '';
+      setSelected({
+        id: bo.id,
+        type: bo.$type,
+        name: bo.name ?? '',
+        documentation: docText,
+        rawElement: el
+      });
+    };
+
+    const handleChanged = () => {
+      if (cancelled) return;
+      void syncAnalysis(true);
+    };
+
+    eventBus.on('selection.changed', handleSelection);
+    eventBus.on('commandStack.changed', handleChanged);
+
+    // Priority: shared URL hash -> localStorage autosave -> default template
+    const bootstrap = async () => {
+      try {
+        const fromHash = await decodeDiagramFromHash(window.location.hash);
+        if (cancelled) return;
+        if (fromHash) {
+          const title = fromHash.name || DEFAULT_TEMPLATE.spec.name;
+          setProcessName(title);
+          processNameRef.current = title;
+          await importXml(fromHash.xml, true, () => cancelled);
+          if (!cancelled) notify('Diagrama cargado desde enlace compartido');
+          return;
+        }
+      } catch {
+        // Fallback if hash is corrupted
+      }
+
+      const local = loadDiagramLocal();
+      if (local && !cancelled) {
+        setProcessName(local.name || DEFAULT_TEMPLATE.spec.name);
+        processNameRef.current = local.name || DEFAULT_TEMPLATE.spec.name;
+        await importXml(local.xml, true, () => cancelled);
+        return;
+      }
+
+      const initialXml = generateBpmnXml(DEFAULT_TEMPLATE.spec);
+      await importXml(initialXml, true, () => cancelled);
+    };
+
+    void bootstrap().catch((err) => {
+      if (cancelled) return;
+      console.error('Error cargando diagrama inicial:', err);
+      notify('Error al inicializar el diagrama');
+    });
+
+    return () => {
+      cancelled = true;
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      eventBus.off('selection.changed', handleSelection);
+      eventBus.off('commandStack.changed', handleChanged);
+      if (modelerRef.current === modeler) {
+        modelerRef.current = null;
+      }
+      modeler.destroy();
+    };
+  }, []);
+
+  const errorCount = useMemo(
+    () => issues.filter((i) => i.severity === 'error').length,
+    [issues]
+  );
+  const warningCount = useMemo(
+    () => issues.filter((i) => i.severity === 'warning').length,
+    [issues]
+  );
+
+  const handleLoadTemplate = async (key: string) => {
+    if (!key) return;
+    const tpl = BPMN_TEMPLATES.find((t) => t.key === key);
+    if (!tpl) return;
+    try {
+      setProcessName(tpl.spec.name);
+      setSpecJson(JSON.stringify(tpl.spec, null, 2));
+      setSpecError('');
+      await importXml(generateBpmnXml(tpl.spec));
+      notify(`Plantilla "${tpl.title}" cargada`);
+    } catch (err: any) {
+      notify(`Error: ${err?.message ?? 'no se pudo cargar'}`);
+    }
+  };
+
+  const handleOpenFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const xml = String(reader.result ?? '');
+        await importXml(xml);
+        const match = xml.match(/<(?:[\w-]+:)?process\b[^>]*\bname="([^"]*)"/i);
+        if (match?.[1]) setProcessName(match[1]);
+        notify(`Archivo "${file.name}" importado`);
+      } catch (err: any) {
+        notify(`Error al abrir BPMN: ${err?.message ?? 'XML inválido'}`);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleShareLink = async () => {
+    const modeler = modelerRef.current;
+    if (!modeler) return;
+    try {
+      const { xml } = await modeler.saveXML({ format: false });
+      if (!xml) return;
+      const hash = await encodeDiagramToHash(processName, xml);
+      window.history.replaceState(null, '', hash);
+      saveDiagramLocal(processName, xml);
+      const url = `${window.location.origin}${window.location.pathname}${hash}`;
+      await navigator.clipboard.writeText(url);
+      notify('Enlace compartible copiado al portapapeles');
+    } catch {
+      notify('No se pudo generar el enlace compartido');
+    }
+  };
+
+  const handleSaveBpmn = async () => {
+    const modeler = modelerRef.current;
+    if (!modeler) return;
+    const { xml } = await modeler.saveXML({ format: true });
+    if (!xml) return;
+    downloadText(`${slugify(processName)}.bpmn`, xml, 'application/xml');
+    notify('Exportado .bpmn (compatible con Bizagi Modeler)');
+  };
+
+  const handleExportSvg = async () => {
+    const modeler = modelerRef.current;
+    if (!modeler) return;
+    const { svg } = await modeler.saveSVG();
+    if (!svg) return;
+    downloadText(`${slugify(processName)}.svg`, svg, 'image/svg+xml');
+    notify('Diagrama exportado como SVG');
+  };
+
+  const handleExportMd = () => {
+    downloadText(`${slugify(processName)}.md`, docMarkdown, 'text/markdown');
+    notify('Documentación exportada como Markdown');
+  };
+
+  const handleUndo = () => modelerRef.current?.get('commandStack').undo();
+  const handleRedo = () => modelerRef.current?.get('commandStack').redo();
+  const handleZoom = (delta: number) => {
+    const canvas = modelerRef.current?.get('canvas');
+    if (!canvas) return;
+    canvas.zoom(Math.max(0.25, Math.min(3, canvas.zoom() + delta)));
+  };
+  const handleFit = () => fitViewport(modelerRef.current);
+
+  const handleUpdateProp = (field: 'name' | 'documentation', value: string) => {
+    if (!selected || !modelerRef.current) return;
+    const modeler = modelerRef.current;
+    const modeling = modeler.get('modeling');
+    const moddle = modeler.get('moddle');
+
+    if (field === 'name') {
+      modeling.updateProperties(selected.rawElement, { name: value });
+      setSelected((prev) => (prev ? { ...prev, name: value } : null));
+    } else {
+      const docs = value.trim()
+        ? [moddle.create('bpmn:Documentation', { text: value })]
+        : [];
+      modeling.updateProperties(selected.rawElement, { documentation: docs });
+      setSelected((prev) => (prev ? { ...prev, documentation: value } : null));
+    }
+  };
+
+  const handleFocusElement = (elementId?: string) => {
+    if (!elementId || !modelerRef.current) return;
+    const modeler = modelerRef.current;
+    const registry = modeler.get('elementRegistry');
+    const selection = modeler.get('selection');
+    const canvas = modeler.get('canvas');
+    const el = registry.get(elementId);
+    if (!el) return;
+    selection.select(el);
+    canvas.scrollToElement(el);
+  };
+
+  const handleGenerateFromJson = async () => {
+    setSpecError('');
+    try {
+      const parsed = JSON.parse(specJson) as BpmnSpec;
+      const xml = generateBpmnXml(parsed);
+      setProcessName(parsed.name || processName);
+      await importXml(xml);
+      notify('Diagrama generado y auto-ordenado desde JSON');
+    } catch (err: any) {
+      setSpecError(err?.message ?? 'JSON inválido');
+    }
+  };
+
+  const handleCopy = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify(`${label} copiado`);
+    } catch {
+      notify('No se pudo copiar al portapapeles');
+    }
+  };
+
+  return (
+    <div className={`app-shell ${presenting ? 'presenting' : ''}`}>
+      {!presenting && (
+      <header className="topbar">
+        <div className="topbar-left">
+          <div className="brand">
+            <div className="brand-mark">BP</div>
+            <span className="brand-title">BPM Studio</span>
+            <span className="brand-badge">BPMN 2.0</span>
+          </div>
+          <input
+            className="doc-title-input"
+            value={processName}
+            onChange={(e) => setProcessName(e.target.value)}
+            aria-label="Nombre del proceso"
+            title="Nombre del proceso"
+          />
+          <select
+            className="tb-select"
+            defaultValue=""
+            onChange={(e) => {
+              void handleLoadTemplate(e.target.value);
+              e.target.value = '';
+            }}
+            aria-label="Cargar plantilla"
+          >
+            <option value="" disabled>
+              Plantillas…
+            </option>
+            {BPMN_TEMPLATES.map((t) => (
+              <option key={t.key} value={t.key}>
+                {t.title}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="topbar-center">
+          <button
+            className="tb-btn icon-only"
+            onClick={handleUndo}
+            title="Deshacer (Ctrl+Z)"
+          >
+            <Undo2 size={15} />
+          </button>
+          <button
+            className="tb-btn icon-only"
+            onClick={handleRedo}
+            title="Rehacer (Ctrl+Y)"
+          >
+            <Redo2 size={15} />
+          </button>
+          <div className="tb-divider" />
+          <button
+            className="tb-btn icon-only"
+            onClick={() => handleZoom(-0.15)}
+            title="Alejar"
+          >
+            <ZoomOut size={15} />
+          </button>
+          <button
+            className="tb-btn icon-only"
+            onClick={() => handleZoom(0.15)}
+            title="Acercar"
+          >
+            <ZoomIn size={15} />
+          </button>
+          <button
+            className="tb-btn icon-only"
+            onClick={handleFit}
+            title="Ajustar diagrama"
+          >
+            <Maximize2 size={15} />
+          </button>
+        </div>
+
+        <div className="topbar-right">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".bpmn,.xml"
+            style={{ display: 'none' }}
+            onChange={handleOpenFile}
+          />
+          <button
+            className="tb-btn"
+            onClick={() => fileInputRef.current?.click()}
+            title="Importar archivo .bpmn o .xml"
+          >
+            <FolderOpen size={15} />
+            Abrir
+          </button>
+          <button
+            className="tb-btn"
+            onClick={handleExportSvg}
+            title="Exportar imagen SVG"
+          >
+            <ImageIcon size={15} />
+            SVG
+          </button>
+          <button
+            className="tb-btn"
+            onClick={() => void handleShareLink()}
+            title="Copiar enlace con el diagrama incluido para compartir o presentar"
+          >
+            <Share2 size={15} />
+            Compartir
+          </button>
+          <button
+            className="tb-btn"
+            onClick={() => setPresenting(true)}
+            title="Modo presentación (Esc para salir)"
+          >
+            <Presentation size={15} />
+            Presentar
+          </button>
+          <button
+            className="tb-btn primary"
+            onClick={handleSaveBpmn}
+            title="Guardar BPMN 2.0 compatible con Bizagi Modeler"
+          >
+            <Download size={15} />
+            Guardar .bpmn
+          </button>
+          <div className="tb-divider" />
+          <button
+            className={`tb-btn ${drawerOpen ? 'active' : ''}`}
+            onClick={() => setDrawerOpen((v) => !v)}
+            title="Mostrar/ocultar panel inspector"
+          >
+            {errorCount > 0 ? (
+              <span className="pill-count err">{errorCount}</span>
+            ) : warningCount > 0 ? (
+              <span className="pill-count warn">{warningCount}</span>
+            ) : (
+              <span className="pill-count ok">✓</span>
+            )}
+            {drawerOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
+          </button>
+        </div>
+      </header>
+      )}
+
+      <main className="workspace">
+        <div className="canvas-wrap">
+          <div ref={containerRef} className="bpmn-canvas" />
+          {presenting && (
+            <div className="present-bar">
+              <span>{processName}</span>
+              <button
+                className="present-exit"
+                onClick={() => setPresenting(false)}
+                title="Salir del modo presentación (Esc)"
+              >
+                <X size={14} />
+                Salir
+              </button>
+            </div>
+          )}
+          {toast && (
+            <div className="status-toast">
+              <CheckCircle2 size={14} color="#38bdf8" />
+              <span>{toast}</span>
+            </div>
+          )}
+          {!presenting && (
+            <div className="status-hint">
+              {lastSaved ? `Guardado ${lastSaved} • ` : ''}
+              Compatible con Bizagi Modeler (BPMN 2.0) • Doble clic para editar etiquetas
+            </div>
+          )}
+        </div>
+
+        {!presenting && drawerOpen && (
+          <aside className="drawer">
+            <nav className="drawer-tabs">
+              <button
+                className={`drawer-tab ${activeTab === 'props' ? 'active' : ''}`}
+                onClick={() => setActiveTab('props')}
+              >
+                <SlidersHorizontal size={15} />
+                Props
+              </button>
+              <button
+                className={`drawer-tab ${activeTab === 'validate' ? 'active' : ''}`}
+                onClick={() => setActiveTab('validate')}
+              >
+                <ShieldCheck size={15} />
+                Validar
+              </button>
+              <button
+                className={`drawer-tab ${activeTab === 'docs' ? 'active' : ''}`}
+                onClick={() => setActiveTab('docs')}
+              >
+                <FileText size={15} />
+                Docs
+              </button>
+              <button
+                className={`drawer-tab ${activeTab === 'ai' ? 'active' : ''}`}
+                onClick={() => setActiveTab('ai')}
+              >
+                <Bot size={15} />
+                IA / MCP
+              </button>
+            </nav>
+
+            <div className="drawer-body">
+              {activeTab === 'props' && (
+                <>
+                  {!selected ? (
+                    <div className="empty-state">
+                      Selecciona una tarea, compuerta, evento, carril o flujo en el
+                      lienzo para editar su nombre y documentación.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="field-group">
+                        <span className="field-label">Tipo</span>
+                        <span className="meta-chip">{selected.type}</span>
+                      </div>
+                      <div className="field-group">
+                        <span className="field-label">ID</span>
+                        <span className="meta-chip">{selected.id}</span>
+                      </div>
+                      <div className="field-group">
+                        <label className="field-label" htmlFor="prop-name">
+                          Nombre
+                        </label>
+                        <input
+                          id="prop-name"
+                          className="field-input"
+                          value={selected.name}
+                          onChange={(e) => handleUpdateProp('name', e.target.value)}
+                          placeholder="Ej. Evaluar solicitud"
+                        />
+                      </div>
+                      <div className="field-group">
+                        <label className="field-label" htmlFor="prop-doc">
+                          Documentación
+                        </label>
+                        <textarea
+                          id="prop-doc"
+                          className="field-textarea"
+                          rows={5}
+                          value={selected.documentation}
+                          onChange={(e) =>
+                            handleUpdateProp('documentation', e.target.value)
+                          }
+                          placeholder="Reglas de negocio, SLA, responsable, entradas/salidas…"
+                        />
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+
+              {activeTab === 'validate' && (
+                <>
+                  <p className="helper-note">
+                    Reglas estilo Bizagi antes de exportar o presentar el diagrama.
+                  </p>
+                  {issues.length === 0 ? (
+                    <div className="issue-ok">
+                      <CheckCircle2 size={18} />
+                      <span>
+                        Diagrama válido: sin errores ni advertencias estructurales.
+                      </span>
+                    </div>
+                  ) : (
+                    issues.map((issue, idx) => (
+                      <div
+                        key={`${issue.code}-${idx}`}
+                        className={`issue-card ${issue.severity}`}
+                        onClick={() => handleFocusElement(issue.elementId)}
+                      >
+                        <strong style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <AlertTriangle size={13} />
+                          {issue.severity === 'error' ? 'Error' : 'Advertencia'} •{' '}
+                          {issue.code}
+                        </strong>
+                        <span>{issue.message}</span>
+                      </div>
+                    ))
+                  )}
+                </>
+              )}
+
+              {activeTab === 'docs' && (
+                <>
+                  <p className="helper-note">
+                    Resumen automático del proceso listo para informes o README.
+                  </p>
+                  <div className="btn-row">
+                    <button
+                      className="panel-btn"
+                      onClick={() => handleCopy(docMarkdown, 'Markdown')}
+                    >
+                      <Copy size={13} />
+                      Copiar
+                    </button>
+                    <button className="panel-btn primary" onClick={handleExportMd}>
+                      <Download size={13} />
+                      Descargar .md
+                    </button>
+                  </div>
+                  <pre className="doc-preview">{docMarkdown}</pre>
+                </>
+              )}
+
+              {activeTab === 'ai' && (
+                <>
+                  <div className="field-group">
+                    <span className="field-label">
+                      Generar diagrama desde JSON (auto-layout)
+                    </span>
+                    <textarea
+                      className="field-textarea mono"
+                      rows={11}
+                      value={specJson}
+                      onChange={(e) => setSpecJson(e.target.value)}
+                    />
+                    {specError && (
+                      <div className="issue-card error" style={{ cursor: 'default' }}>
+                        {specError}
+                      </div>
+                    )}
+                    <button
+                      className="panel-btn primary"
+                      onClick={() => void handleGenerateFromJson()}
+                    >
+                      <FileCode2 size={14} />
+                      Generar y auto-ordenar
+                    </button>
+                  </div>
+
+                  <div className="field-group" style={{ marginTop: 6 }}>
+                    <span className="field-label">Conectar con Agentes IA (MCP)</span>
+                    <p className="helper-note">
+                      Agrega este bloque a tu configuración MCP para que el agente
+                      genere, valide y documente archivos <code>.bpmn</code> directo.
+                    </p>
+                    <pre className="mcp-card">{MCP_SNIPPET}</pre>
+                    <button
+                      className="panel-btn"
+                      onClick={() => handleCopy(MCP_SNIPPET, 'Config MCP')}
+                    >
+                      <Copy size={13} />
+                      Copiar config MCP
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </aside>
+        )}
+      </main>
+    </div>
+  );
+}
