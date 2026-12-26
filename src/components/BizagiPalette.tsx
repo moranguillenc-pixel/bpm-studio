@@ -356,15 +356,41 @@ export default function BizagiPalette({ modelerRef }: BizagiPaletteProps) {
     try {
       const registry = modeler.get('elementRegistry');
       const modeling = modeler.get('modeling');
-      const pools = registry.filter((el: any) => el.type === 'bpmn:Participant');
-      if (pools.length === 0) {
+      const selection = modeler.get('selection');
+      const selected = selection.get()?.[0];
+
+      // 1) If a Lane is selected, add a sibling lane right below it
+      if (selected && selected.type === 'bpmn:Lane') {
+        const added = modeling.addLane(selected, 'bottom');
+        if (added) selection.select(added);
         return;
       }
-      const lanes = registry.filter((el: any) => el.type === 'bpmn:Lane');
-      const target = lanes.length > 0 ? lanes[lanes.length - 1] : pools[0];
-      modeling.addLane(target, 'bottom');
-    } catch {
-      // ignore if diagram has no pool yet
+
+      // 2) If a Pool/Participant is selected, add a lane at the bottom of that pool
+      const pools = registry.filter((el: any) => el.type === 'bpmn:Participant');
+      if (selected && selected.type === 'bpmn:Participant') {
+        const added = modeling.addLane(selected, 'bottom');
+        if (added) selection.select(added);
+        return;
+      }
+
+      if (pools.length === 0) return;
+
+      // 3) Otherwise append below the lowest direct lane of the first pool
+      const pool = pools[0];
+      const directLanes = (pool.children || []).filter((c: any) => c.type === 'bpmn:Lane');
+      if (directLanes.length === 0) {
+        const added = modeling.addLane(pool, 'bottom');
+        if (added) selection.select(added);
+      } else {
+        const bottomLane = directLanes.reduce((acc: any, curr: any) =>
+          curr.y > acc.y ? curr : acc
+        );
+        const added = modeling.addLane(bottomLane, 'bottom');
+        if (added) selection.select(added);
+      }
+    } catch (err) {
+      console.error('Error al agregar carril:', err);
     }
   };
 

@@ -536,6 +536,32 @@ export default function App() {
     }
   };
 
+  const handleAddLaneFromProps = () => {
+    if (!selected || !modelerRef.current) return;
+    try {
+      const modeler = modelerRef.current;
+      const modeling = modeler.get('modeling');
+      const selection = modeler.get('selection');
+      const added = modeling.addLane(selected.rawElement, 'bottom');
+      if (added) selection.select(added);
+      notify('Nuevo carril agregado');
+    } catch (err: any) {
+      notify(`No se pudo agregar carril: ${err?.message ?? ''}`);
+    }
+  };
+
+  const handleSplitLane = (count: number) => {
+    if (!selected || !modelerRef.current) return;
+    try {
+      const modeler = modelerRef.current;
+      const modeling = modeler.get('modeling');
+      modeling.splitLane(selected.rawElement, count);
+      notify(`Carril dividido en ${count} áreas`);
+    } catch (err: any) {
+      notify(`No se pudo dividir: ${err?.message ?? ''}`);
+    }
+  };
+
   const handleLoadTemplate = async (key: string) => {
     if (!key) return;
     const tpl = BPMN_TEMPLATES.find((t) => t.key === key);
@@ -1077,6 +1103,30 @@ export default function App() {
                           <span className="meta-chip">
                             {TYPE_LABELS_ES[selected.type] || selected.type}
                           </span>
+                        </div>
+                      )}
+
+                      {(selected.type === 'bpmn:Participant' || selected.type === 'bpmn:Lane') && (
+                        <div className="field-group">
+                          <span className="field-label">Carriles / Áreas (sin límite)</span>
+                          <div className="btn-row">
+                            <button
+                              type="button"
+                              className="panel-btn primary"
+                              style={{ flex: 1 }}
+                              onClick={handleAddLaneFromProps}
+                            >
+                              + Carril abajo
+                            </button>
+                            <button
+                              type="button"
+                              className="panel-btn"
+                              style={{ flex: 1 }}
+                              onClick={() => handleSplitLane(2)}
+                            >
+                              Dividir en 2
+                            </button>
+                          </div>
                         </div>
                       )}
 
