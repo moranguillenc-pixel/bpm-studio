@@ -28,11 +28,16 @@ import {
   ZoomOut
 } from 'lucide-react';
 import RoomMenuModal, { type ModalView } from './components/RoomMenuModal';
+import TypeDropdown from './components/TypeDropdown';
+import { getOptionsForElement, type BpmnTypeOption } from './core/bpmnCatalog';
 import {
   connectRoomRealtime,
   formatPin,
+  getCurrentUser,
   normalizePin,
+  onAuthStateChange,
   persistRoomDiagram,
+  type AuthUserSummary,
   type RoomChannelHandle,
   type RoomParticipant,
   type RoomRecord,
@@ -57,39 +62,13 @@ type DrawerTab = 'props' | 'validate' | 'docs' | 'ai';
 interface SelectedInfo {
   id: string;
   type: string;
+  eventDefinitionType?: string;
   name: string;
   documentation: string;
   rawElement: any;
 }
 
 const DEFAULT_TEMPLATE = BPMN_TEMPLATES[0];
-
-const TASK_TYPES = [
-  { type: 'bpmn:Task', label: 'Simple' },
-  { type: 'bpmn:UserTask', label: 'Usuario' },
-  { type: 'bpmn:ManualTask', label: 'Manual' },
-  { type: 'bpmn:ServiceTask', label: 'Servicio' },
-  { type: 'bpmn:ScriptTask', label: 'Script' },
-  { type: 'bpmn:SendTask', label: 'Envío' },
-  { type: 'bpmn:ReceiveTask', label: 'Recepción' },
-  { type: 'bpmn:BusinessRuleTask', label: 'Regla' }
-];
-
-const GATEWAY_TYPES = [
-  { type: 'bpmn:ExclusiveGateway', label: 'Exclusiva (XOR)' },
-  { type: 'bpmn:ParallelGateway', label: 'Paralela (AND)' },
-  { type: 'bpmn:InclusiveGateway', label: 'Inclusiva (OR)' },
-  { type: 'bpmn:EventBasedGateway', label: 'Por Eventos' }
-];
-
-const EVENT_TYPES = [
-  { type: 'bpmn:StartEvent', label: 'Inicio' },
-  { type: 'bpmn:IntermediateThrowEvent', label: 'Intermedio' },
-  { type: 'bpmn:EndEvent', label: 'Fin' },
-  { type: 'bpmn:StartEvent', eventDefinitionType: 'bpmn:MessageEventDefinition', label: 'Inicio Mensaje' },
-  { type: 'bpmn:StartEvent', eventDefinitionType: 'bpmn:TimerEventDefinition', label: 'Inicio Tiempo' },
-  { type: 'bpmn:EndEvent', eventDefinitionType: 'bpmn:ErrorEventDefinition', label: 'Fin Error' }
-];
 
 const ELEMENT_COLORS = [
   { label: 'Default', fill: '#ffffff', stroke: '#1e293b' },
@@ -116,6 +95,7 @@ const TYPE_LABELS_ES: Record<string, string> = {
   'bpmn:StartEvent': 'Evento de Inicio',
   'bpmn:EndEvent': 'Evento de Fin',
   'bpmn:IntermediateThrowEvent': 'Evento Intermedio',
+  'bpmn:IntermediateCatchEvent': 'Evento Intermedio (Espera)',
   'bpmn:SequenceFlow': 'Flujo de Secuencia',
   'bpmn:Participant': 'Pool / Participante',
   'bpmn:Lane': 'Carril / Rol'
@@ -166,6 +146,7 @@ export default function App() {
   const saveTimerRef = useRef<number | null>(null);
 
   // Collaborative room state
+  const [authUser, setAuthUser] = useState<AuthUserSummary | null>(null);
   const [roomSession, setRoomSession] = useState<RoomSession | null>(null);
   const roomSessionRef = useRef<RoomSession | null>(null);
   const [participants, setParticipants] = useState<RoomParticipant[]>([]);
@@ -300,6 +281,11 @@ export default function App() {
     roomSessionRef.current = roomSession;
   }, [roomSession]);
 
+  useEffect(() => {
+    void getCurrentUser().then((u) => setAuthUser(u));
+    return onAuthStateChange((u) => setAuthUser(u));
+  }, []);
+
   // Connect / disconnect Supabase Realtime channel when roomSession changes
   useEffect(() => {
     if (!roomSession) {
@@ -379,10 +365,12 @@ export default function App() {
       }
       const bo = el.businessObject;
       const docText = bo.documentation?.[0]?.text ?? '';
+      const evDef = bo.eventDefinitions?.[0]?.$type as string | undefined;
       roomChannelRef.current?.updatePresence(bo.id, bo.name || bo.id);
       setSelected({
         id: bo.id,
         type: bo.$type,
+        eventDefinitionType: evDef,
         name: bo.name ?? '',
         documentation: docText,
         rawElement: el
@@ -465,15 +453,15 @@ export default function App() {
     notify('Nuevo diagrama en blanco creado');
   };
 
-  const handleReplaceType = (targetType: string, eventDefinitionType?: string) => {
+  const handleReplaceOption = (opt: BpmnTypeOption) => {
     if (!selected || !modelerRef.current) return;
     try {
       const modeler = modelerRef.current;
       const bpmnReplace = modeler.get('bpmnReplace');
       const selection = modeler.get('selection');
       const nextEl = bpmnReplace.replaceElement(selected.rawElement, {
-        type: targetType,
-        ...(eventDefinitionType ? { eventDefinitionType } : {})
+        type: opt.type,
+        ...(opt.eventDefinitionType ? { eventDefinitionType: opt.eventDefinitionType } : {})
       });
       if (nextEl) {
         selection.select(nextEl);
@@ -481,12 +469,13 @@ export default function App() {
         setSelected({
           id: bo.id,
           type: bo.$type,
+          eventDefinitionType: bo.eventDefinitions?.[0]?.$type,
           name: bo.name ?? '',
           documentation: bo.documentation?.[0]?.text ?? '',
           rawElement: nextEl
         });
       }
-      notify(`Cambiado a ${TYPE_LABELS_ES[targetType] || targetType}`);
+      notify(`Cambiado a ${opt.label}`);
     } catch (err: any) {
       notify(`No se pudo cambiar el tipo: ${err?.message ?? ''}`);
     }
@@ -886,6 +875,19 @@ export default function App() {
       <main className="workspace">
         <div className="canvas-wrap">
           <div ref={containerRef} className="bpmn-canvas" />
+          {!presenting && selected && getOptionsForElement(selected.type).length > 0 && (
+            <div className="floating-type-bar">
+              <span className="floating-type-tag">
+                {selected.name || TYPE_LABELS_ES[selected.type] || selected.id}
+              </span>
+              <TypeDropdown
+                elementType={selected.type}
+                eventDefinitionType={selected.eventDefinitionType}
+                onSelect={handleReplaceOption}
+                compact
+              />
+            </div>
+          )}
           {presenting && (
             <div className="present-bar">
               <span>{processName}</span>
@@ -956,68 +958,21 @@ export default function App() {
                     </div>
                   ) : (
                     <>
-                      <div className="field-group">
-                        <span className="field-label">Tipo actual</span>
-                        <span className="meta-chip">
-                          {TYPE_LABELS_ES[selected.type] || selected.type}
-                        </span>
-                      </div>
-
-                      {selected.type.endsWith('Task') && (
+                      {getOptionsForElement(selected.type).length > 0 ? (
                         <div className="field-group">
-                          <span className="field-label">Tipo de tarea (estilo Bizagi)</span>
-                          <div className="type-grid">
-                            {TASK_TYPES.map((t) => (
-                              <button
-                                key={t.type}
-                                type="button"
-                                className={`type-chip ${selected.type === t.type ? 'active' : ''}`}
-                                onClick={() => handleReplaceType(t.type)}
-                              >
-                                {t.label}
-                              </button>
-                            ))}
-                          </div>
+                          <span className="field-label">Tipo de elemento (con descripción)</span>
+                          <TypeDropdown
+                            elementType={selected.type}
+                            eventDefinitionType={selected.eventDefinitionType}
+                            onSelect={handleReplaceOption}
+                          />
                         </div>
-                      )}
-
-                      {selected.type.endsWith('Gateway') && (
+                      ) : (
                         <div className="field-group">
-                          <span className="field-label">Tipo de compuerta</span>
-                          <div className="type-grid">
-                            {GATEWAY_TYPES.map((g) => (
-                              <button
-                                key={g.type}
-                                type="button"
-                                className={`type-chip ${selected.type === g.type ? 'active' : ''}`}
-                                onClick={() => handleReplaceType(g.type)}
-                              >
-                                {g.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {selected.type.endsWith('Event') && (
-                        <div className="field-group">
-                          <span className="field-label">Tipo de evento</span>
-                          <div className="type-grid">
-                            {EVENT_TYPES.map((ev) => (
-                              <button
-                                key={ev.label}
-                                type="button"
-                                className={`type-chip ${
-                                  !ev.eventDefinitionType && selected.type === ev.type ? 'active' : ''
-                                }`}
-                                onClick={() =>
-                                  handleReplaceType(ev.type, ev.eventDefinitionType)
-                                }
-                              >
-                                {ev.label}
-                              </button>
-                            ))}
-                          </div>
+                          <span className="field-label">Tipo actual</span>
+                          <span className="meta-chip">
+                            {TYPE_LABELS_ES[selected.type] || selected.type}
+                          </span>
                         </div>
                       )}
 
@@ -1181,6 +1136,8 @@ export default function App() {
         initialView={roomModalView}
         initialPin={initialPinParam}
         canClose={true}
+        authUser={authUser}
+        onAuthChange={setAuthUser}
         currentXmlGetter={getCurrentXml}
         currentProcessName={processName}
         onClose={() => setRoomModalOpen(false)}

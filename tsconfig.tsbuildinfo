@@ -1,1 +1,1 @@
-{"root":["./src/App.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/RoomMenuModal.tsx","./src/core/bpmnEngine.d.mts","./src/core/collab.ts","./src/core/share.ts","./src/core/templates.d.mts","./src/core/types.ts"],"version":"5.8.3"}
+{"root":["./src/App.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/RoomMenuModal.tsx","./src/components/TypeDropdown.tsx","./src/core/bpmnCatalog.ts","./src/core/bpmnEngine.d.mts","./src/core/collab.ts","./src/core/share.ts","./src/core/templates.d.mts","./src/core/types.ts"],"version":"5.8.3"}

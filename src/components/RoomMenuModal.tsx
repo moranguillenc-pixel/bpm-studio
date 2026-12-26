@@ -2,12 +2,15 @@ import React, { useEffect, useState } from 'react';
 import {
   Check,
   Clock,
+  Cloud,
   Copy,
   Crown,
   FilePlus2,
   Link2,
   Loader2,
   LogIn,
+  LogOut,
+  Mail,
   PlusCircle,
   Trash2,
   User,
@@ -23,11 +26,17 @@ import {
   hasAdminToken,
   isSupabaseConfigured,
   joinSharedRoom,
+  listMyCloudRooms,
   normalizePin,
   pickUserColor,
   removeRecentRoom,
   saveRecentRoom,
   saveUserName,
+  signInWithEmail,
+  signOutUser,
+  signUpWithEmail,
+  type AuthUserSummary,
+  type CloudRoomSummary,
   type RecentRoom,
   type RoomRecord,
   type RoomSession
@@ -35,13 +44,15 @@ import {
 import { generateBpmnXml } from '../core/bpmnEngine.mjs';
 import { BPMN_TEMPLATES } from '../core/templates.mjs';
 
-export type ModalView = 'home' | 'create' | 'join' | 'created';
+export type ModalView = 'home' | 'create' | 'join' | 'created' | 'auth';
 
 interface RoomMenuModalProps {
   open: boolean;
   initialView?: ModalView;
   initialPin?: string;
   canClose: boolean;
+  authUser: AuthUserSummary | null;
+  onAuthChange: (user: AuthUserSummary | null) => void;
   currentXmlGetter: () => Promise<string | null>;
   currentProcessName: string;
   onClose: () => void;
@@ -78,6 +89,8 @@ export default function RoomMenuModal({
   initialView = 'home',
   initialPin = '',
   canClose,
+  authUser,
+  onAuthChange,
   currentXmlGetter,
   currentProcessName,
   onClose,
@@ -86,13 +99,23 @@ export default function RoomMenuModal({
   onEnterRoom
 }: RoomMenuModalProps) {
   const [view, setView] = useState<ModalView>(initialView);
-  const [userName, setUserName] = useState(() => getSavedUserName());
+  const [userName, setUserName] = useState(() => authUser?.displayName || getSavedUserName());
   const [workTitle, setWorkTitle] = useState(currentProcessName);
   const [templateKey, setTemplateKey] = useState<string>('blank');
   const [pinInput, setPinInput] = useState(initialPin ? formatPin(initialPin) : '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [recentRooms, setRecentRooms] = useState<RecentRoom[]>([]);
+  const [cloudRooms, setCloudRooms] = useState<CloudRoomSummary[]>([]);
+  const [loadingCloud, setLoadingCloud] = useState(false);
+
+  // Auth form
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authName, setAuthName] = useState(() => getSavedUserName());
+
   const [createdData, setCreatedData] = useState<{
     session: RoomSession;
     room: RoomRecord;
@@ -103,13 +126,35 @@ export default function RoomMenuModal({
     if (!open) return;
     setView(initialView);
     setError('');
+    setInfoMsg('');
     setCreatedData(null);
     setRecentRooms(getRecentRooms());
     setWorkTitle(currentProcessName || 'Nuevo Proceso');
-    if (initialPin) {
-      setPinInput(formatPin(initialPin));
+    if (authUser?.displayName) setUserName(authUser.displayName);
+    if (initialPin) setPinInput(formatPin(initialPin));
+  }, [open, initialView, initialPin, currentProcessName, authUser]);
+
+  useEffect(() => {
+    if (!open || !authUser || !isSupabaseConfigured) {
+      setCloudRooms([]);
+      return;
     }
-  }, [open, initialView, initialPin, currentProcessName]);
+    let cancelled = false;
+    setLoadingCloud(true);
+    void listMyCloudRooms()
+      .then((rows) => {
+        if (!cancelled) setCloudRooms(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setCloudRooms([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCloud(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, authUser]);
 
   if (!open) return null;
 
@@ -121,6 +166,51 @@ export default function RoomMenuModal({
     } catch {
       // ignore
     }
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setInfoMsg('');
+    if (!authEmail.trim() || !authPassword) {
+      setError('Ingresa tu correo y contraseña.');
+      return;
+    }
+    if (authPassword.length < 6) {
+      setError('La contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
+    setLoading(true);
+    try {
+      if (authMode === 'login') {
+        const user = await signInWithEmail(authEmail, authPassword);
+        onAuthChange(user);
+        setUserName(user.displayName);
+        setView('home');
+      } else {
+        const res = await signUpWithEmail(authEmail, authPassword, authName);
+        if (res.needsConfirmation) {
+          setInfoMsg(
+            'Cuenta creada. Revisa tu correo para confirmar y luego inicia sesión.'
+          );
+          setAuthMode('login');
+        } else if (res.user) {
+          onAuthChange(res.user);
+          setUserName(res.user.displayName);
+          setView('home');
+        }
+      }
+    } catch (err: any) {
+      setError(err?.message ?? 'Error de autenticación.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOutUser();
+    onAuthChange(null);
+    setCloudRooms([]);
   };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
@@ -174,9 +264,9 @@ export default function RoomMenuModal({
     }
   };
 
-  const joinWithPin = async (pinToUse: string, nameToUse: string) => {
+  const joinWithPin = async (pinToUse: string, nameToUse: string, forceAdmin = false) => {
     setError('');
-    const cleanName = nameToUse.trim() || getSavedUserName() || 'Invitado';
+    const cleanName = nameToUse.trim() || authUser?.displayName || getSavedUserName() || 'Invitado';
     const cleanPin = normalizePin(pinToUse);
     if (cleanPin.length !== 6) {
       setError('Ingresa el PIN de 6 caracteres (ej. K7M-9P2).');
@@ -187,7 +277,7 @@ export default function RoomMenuModal({
       const room = await joinSharedRoom(cleanPin);
       saveUserName(cleanName);
       const clientId = getClientId();
-      const isAdmin = hasAdminToken(room.pin);
+      const isAdmin = forceAdmin || Boolean((room as any).is_owner) || hasAdminToken(room.pin);
       const session: RoomSession = {
         pin: room.pin,
         title: room.title,
@@ -244,7 +334,48 @@ export default function RoomMenuModal({
 
         {view === 'home' && (
           <div className="modal-body">
-            <p className="modal-lead">¿Cómo quieres trabajar hoy?</p>
+            {isSupabaseConfigured && (
+              <div className="auth-banner">
+                {authUser ? (
+                  <>
+                    <div className="auth-banner-info">
+                      <Cloud size={15} color="#0284c7" />
+                      <span>
+                        <strong>{authUser.displayName}</strong> • {authUser.email}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="auth-banner-btn"
+                      onClick={() => void handleSignOut()}
+                      title="Cerrar sesión"
+                    >
+                      <LogOut size={13} />
+                      Salir
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="auth-banner-info">
+                      <Mail size={15} color="#475569" />
+                      <span>Inicia sesión con tu correo para guardar <strong>Mis Diagramas</strong></span>
+                    </div>
+                    <button
+                      type="button"
+                      className="auth-banner-btn primary"
+                      onClick={() => {
+                        setError('');
+                        setInfoMsg('');
+                        setView('auth');
+                      }}
+                    >
+                      Cuenta
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
             <div className="mode-grid">
               <button
                 className="mode-card highlight"
@@ -288,7 +419,7 @@ export default function RoomMenuModal({
                   </div>
                   <div className="mode-text">
                     <strong>Nuevo diagrama</strong>
-                    <span>Lienzo en blanco (solitario)</span>
+                    <span>Lienzo en blanco</span>
                   </div>
                 </button>
                 <button className="mode-card compact" onClick={onSolo}>
@@ -297,17 +428,56 @@ export default function RoomMenuModal({
                   </div>
                   <div className="mode-text">
                     <strong>Seguir en solitario</strong>
-                    <span>Continuar diagrama local</span>
+                    <span>Diagrama local</span>
                   </div>
                 </button>
               </div>
             </div>
 
-            {isSupabaseConfigured && recentRooms.length > 0 && (
+            {authUser && (
+              <div className="recent-section">
+                <div className="recent-title">
+                  <Cloud size={12} />
+                  <span>Mis Diagramas en la nube ({cloudRooms.length})</span>
+                </div>
+                {loadingCloud ? (
+                  <div className="cloud-empty">
+                    <Loader2 size={14} className="spin" /> Cargando tus diagramas…
+                  </div>
+                ) : cloudRooms.length === 0 ? (
+                  <div className="cloud-empty">
+                    Aún no tienes salas asociadas a tu correo. Crea una o únete con PIN.
+                  </div>
+                ) : (
+                  <div className="recent-list">
+                    {cloudRooms.map((r) => (
+                      <div key={r.id} className="recent-item">
+                        <button
+                          type="button"
+                          className="recent-open"
+                          disabled={loading}
+                          onClick={() =>
+                            void joinWithPin(r.pin, authUser.displayName, r.is_admin)
+                          }
+                        >
+                          <span className="recent-name">
+                            {r.is_admin && <Crown size={11} color="#f59e0b" />}
+                            {r.title}
+                          </span>
+                          <span className="recent-pin">{formatPin(r.pin)}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!authUser && isSupabaseConfigured && recentRooms.length > 0 && (
               <div className="recent-section">
                 <div className="recent-title">
                   <Clock size={12} />
-                  <span>Tus salas guardadas en la nube</span>
+                  <span>Salas recientes en este navegador</span>
                 </div>
                 <div className="recent-list">
                   {recentRooms.map((r) => (
@@ -343,6 +513,109 @@ export default function RoomMenuModal({
 
             {error && <div className="modal-error">{error}</div>}
           </div>
+        )}
+
+        {view === 'auth' && (
+          <form className="modal-body" onSubmit={handleAuthSubmit}>
+            <div className="modal-step-title">
+              <Mail size={15} color="#0284c7" />
+              <span>
+                {authMode === 'login' ? 'Iniciar sesión con correo' : 'Crear cuenta de equipo'}
+              </span>
+            </div>
+
+            {authMode === 'register' && (
+              <div className="field-group">
+                <label className="field-label" htmlFor="auth-name">
+                  Tu nombre
+                </label>
+                <input
+                  id="auth-name"
+                  className="field-input"
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  placeholder="Ej. Carlos Morán"
+                  maxLength={80}
+                />
+              </div>
+            )}
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="auth-email">
+                Correo electrónico
+              </label>
+              <input
+                id="auth-email"
+                type="email"
+                className="field-input"
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                placeholder="tucorreo@tecsup.edu.pe"
+                autoFocus
+                required
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="auth-pass">
+                Contraseña
+              </label>
+              <input
+                id="auth-pass"
+                type="password"
+                className="field-input"
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                placeholder="Mínimo 6 caracteres"
+                minLength={6}
+                required
+              />
+            </div>
+
+            {infoMsg && <div className="modal-info">{infoMsg}</div>}
+            {error && <div className="modal-error">{error}</div>}
+
+            <div className="auth-switch">
+              {authMode === 'login' ? (
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    setAuthMode('register');
+                    setError('');
+                  }}
+                >
+                  ¿No tienes cuenta? Regístrate aquí
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setError('');
+                  }}
+                >
+                  ¿Ya tienes cuenta? Inicia sesión
+                </button>
+              )}
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="panel-btn"
+                onClick={() => setView('home')}
+                disabled={loading}
+              >
+                Volver
+              </button>
+              <button type="submit" className="panel-btn primary" disabled={loading}>
+                {loading && <Loader2 size={14} className="spin" />}
+                {authMode === 'login' ? 'Entrar' : 'Crear cuenta'}
+              </button>
+            </div>
+          </form>
         )}
 
         {view === 'create' && (

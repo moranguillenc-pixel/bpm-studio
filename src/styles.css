@@ -1077,3 +1077,252 @@ select.field-input option {
   border-color: #fecaca;
   background: #fef2f2;
 }
+
+/* Bizagi-style Type Dropdown with Descriptions */
+.type-dd {
+  position: relative;
+  width: 100%;
+}
+
+.type-dd.compact {
+  width: auto;
+  min-width: 190px;
+}
+
+.type-dd-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.type-dd.compact .type-dd-trigger {
+  padding: 6px 10px;
+  background: #ffffff;
+  border-color: rgba(14, 165, 233, 0.45);
+}
+
+.type-dd-trigger:hover,
+.type-dd-trigger.open {
+  border-color: var(--accent);
+  background: #f0f9ff;
+}
+
+.type-dd-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.type-dd-label strong {
+  font-size: 12.5px;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.type-dd-label small {
+  font-size: 11px;
+  color: #475569;
+  line-height: 1.3;
+}
+
+.type-dd-chev {
+  color: #475569;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.type-dd-chev.rot {
+  transform: rotate(180deg);
+}
+
+.type-dd-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  min-width: 268px;
+  max-height: 330px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18);
+  padding: 6px;
+  z-index: 60;
+}
+
+.type-dd-group + .type-dd-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.type-dd-group-title {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #64748b;
+  padding: 3px 8px 4px;
+}
+
+.type-dd-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.type-dd-item:hover {
+  background: #f1f5f9;
+}
+
+.type-dd-item.selected {
+  background: #e0f2fe;
+  border-color: rgba(14, 165, 233, 0.35);
+}
+
+.type-dd-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.type-dd-item-name {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #0f172a;
+}
+
+.type-dd-item-desc {
+  font-size: 11px;
+  color: #475569;
+  line-height: 1.32;
+}
+
+/* Floating Quick-Type Bar on Canvas */
+.floating-type-bar {
+  position: absolute;
+  top: 14px;
+  left: 86px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.1);
+  z-index: 18;
+}
+
+.floating-type-tag {
+  font-size: 12px;
+  font-weight: 650;
+  color: #334155;
+  max-width: 150px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Auth Banner & Cloud Rooms */
+.auth-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #f1f5f9;
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: #334155;
+}
+
+.auth-banner-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-banner-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.auth-banner-btn.primary {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+}
+
+.auth-switch {
+  display: flex;
+  justify-content: center;
+}
+
+.link-btn {
+  border: none;
+  background: transparent;
+  color: #0284c7;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.modal-info {
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--ok-bg);
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 12px;
+}
+
+.cloud-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #64748b;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}

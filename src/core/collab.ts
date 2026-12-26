@@ -164,6 +164,106 @@ export function removeRecentRoom(pin: string): void {
   }
 }
 
+/* ---------- Supabase Auth & "Mis Diagramas" ---------- */
+
+export interface AuthUserSummary {
+  id: string;
+  email: string;
+  displayName: string;
+}
+
+export interface CloudRoomSummary {
+  id: string;
+  pin: string;
+  title: string;
+  admin_name: string;
+  version: number;
+  updated_at: string;
+  is_admin: boolean;
+  role: 'admin' | 'editor';
+}
+
+function toUserSummary(user: { id: string; email?: string | null; user_metadata?: Record<string, any> } | null): AuthUserSummary | null {
+  if (!user || !user.email) return null;
+  const fallbackName = user.email.split('@')[0] || 'Usuario';
+  return {
+    id: user.id,
+    email: user.email,
+    displayName: String(user.user_metadata?.display_name || fallbackName)
+  };
+}
+
+export async function getCurrentUser(): Promise<AuthUserSummary | null> {
+  if (!isSupabaseConfigured) return null;
+  const sb = getClient();
+  const { data } = await sb.auth.getUser();
+  return toUserSummary(data.user);
+}
+
+export function onAuthStateChange(
+  callback: (user: AuthUserSummary | null) => void
+): () => void {
+  if (!isSupabaseConfigured) return () => {};
+  const sb = getClient();
+  const { data } = sb.auth.onAuthStateChange((_event, session) => {
+    callback(toUserSummary(session?.user ?? null));
+  });
+  return () => data.subscription.unsubscribe();
+}
+
+export async function signInWithEmail(
+  email: string,
+  password: string
+): Promise<AuthUserSummary> {
+  const sb = getClient();
+  const { data, error } = await sb.auth.signInWithPassword({
+    email: email.trim(),
+    password
+  });
+  if (error) throw new Error(error.message);
+  const summary = toUserSummary(data.user);
+  if (!summary) throw new Error('No se pudo iniciar sesión.');
+  saveUserName(summary.displayName);
+  return summary;
+}
+
+export async function signUpWithEmail(
+  email: string,
+  password: string,
+  displayName: string
+): Promise<{ user: AuthUserSummary | null; needsConfirmation: boolean }> {
+  const sb = getClient();
+  const cleanName = displayName.trim() || email.split('@')[0] || 'Usuario';
+  const { data, error } = await sb.auth.signUp({
+    email: email.trim(),
+    password,
+    options: {
+      data: { display_name: cleanName }
+    }
+  });
+  if (error) throw new Error(error.message);
+  const summary = toUserSummary(data.user);
+  if (summary) saveUserName(cleanName);
+  return {
+    user: summary,
+    needsConfirmation: !data.session
+  };
+}
+
+export async function signOutUser(): Promise<void> {
+  if (!isSupabaseConfigured) return;
+  const sb = getClient();
+  await sb.auth.signOut();
+}
+
+export async function listMyCloudRooms(): Promise<CloudRoomSummary[]> {
+  if (!isSupabaseConfigured) return [];
+  const sb = getClient();
+  const { data, error } = await sb.rpc('list_my_rooms');
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? (data as CloudRoomSummary[]) : [];
+}
+
 export async function createSharedRoom(
   title: string,
   adminName: string,
