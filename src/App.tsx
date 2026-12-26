@@ -153,6 +153,7 @@ export default function App() {
   const [participants, setParticipants] = useState<RoomParticipant[]>([]);
   const [collabStatus, setCollabStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle');
   const roomChannelRef = useRef<RoomChannelHandle | null>(null);
+  const teammateOverlayIdsRef = useRef<string[]>([]);
   const isApplyingRemoteRef = useRef(false);
   const remotePersistTimerRef = useRef<number | null>(null);
 
@@ -286,6 +287,49 @@ export default function App() {
     void getCurrentUser().then((u) => setAuthUser(u));
     return onAuthStateChange((u) => setAuthUser(u));
   }, []);
+
+  useEffect(() => {
+    const modeler = modelerRef.current;
+    if (!modeler) return;
+    let overlays: any;
+    let registry: any;
+    try {
+      overlays = modeler.get('overlays');
+      registry = modeler.get('elementRegistry');
+    } catch {
+      return;
+    }
+
+    for (const id of teammateOverlayIdsRef.current) {
+      try {
+        overlays.remove(id);
+      } catch {
+        // ignore
+      }
+    }
+    teammateOverlayIdsRef.current = [];
+
+    if (!roomSession || presenting) return;
+
+    for (const p of participants) {
+      if (p.clientId === roomSession.clientId || !p.selectedId) continue;
+      const el = registry.get(p.selectedId);
+      if (!el) continue;
+      const node = document.createElement('div');
+      node.className = 'teammate-badge';
+      node.style.backgroundColor = p.color;
+      node.textContent = p.name;
+      try {
+        const oid = overlays.add(p.selectedId, {
+          position: { top: -22, left: 0 },
+          html: node
+        });
+        teammateOverlayIdsRef.current.push(oid);
+      } catch {
+        // ignore
+      }
+    }
+  }, [participants, roomSession, presenting]);
 
   // Connect / disconnect Supabase Realtime channel when roomSession changes
   useEffect(() => {
@@ -607,6 +651,57 @@ export default function App() {
     notify('Diagrama exportado como SVG');
   };
 
+  const handleExportPng = async () => {
+    const modeler = modelerRef.current;
+    if (!modeler) return;
+    try {
+      const { svg } = await modeler.saveSVG();
+      if (!svg) return;
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(svg, 'image/svg+xml');
+      const svgEl = doc.documentElement;
+      const vb = (svgEl.getAttribute('viewBox') || '0 0 1200 700').split(/\s+/).map(Number);
+      const width = Math.max(400, Math.ceil(vb[2] || 1200));
+      const height = Math.max(250, Math.ceil(vb[3] || 700));
+      const scale = 2;
+
+      const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(svgBlob);
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = width * scale;
+        canvas.height = height * scale;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob((blob) => {
+            if (!blob) return;
+            const dlUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = dlUrl;
+            a.download = `${slugify(processName)}.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(dlUrl);
+            notify('Imagen PNG HD descargada');
+          }, 'image/png');
+        }
+        URL.revokeObjectURL(url);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        notify('No se pudo renderizar el PNG');
+      };
+      img.src = url;
+    } catch {
+      notify('Error al exportar PNG');
+    }
+  };
+
   const handleExportMd = () => {
     downloadText(`${slugify(processName)}.md`, docMarkdown, 'text/markdown');
     notify('Documentación exportada como Markdown');
@@ -825,10 +920,17 @@ export default function App() {
           <button
             className="tb-btn"
             onClick={handleExportSvg}
-            title="Exportar imagen SVG"
+            title="Exportar imagen vectorial SVG"
           >
             <ImageIcon size={15} />
             SVG
+          </button>
+          <button
+            className="tb-btn"
+            onClick={() => void handleExportPng()}
+            title="Exportar imagen PNG HD para informes o diapositivas"
+          >
+            PNG
           </button>
           <button
             className="tb-btn"

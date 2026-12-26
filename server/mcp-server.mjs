@@ -2,6 +2,7 @@
 /**
  * Zero-dependency stdio MCP Server for BPM Studio.
  * Protocol: JSON-RPC 2.0 over newline-delimited stdin/stdout (MCP 2024-11-05).
+ * Includes live Supabase room sync: pull_bpmn_from_room & push_bpmn_to_room.
  */
 
 import fs from 'node:fs';
@@ -10,14 +11,73 @@ import readline from 'node:readline';
 import {
   generateBpmnXml,
   generateMarkdownDoc,
+  parseBpmnXml,
   validateBpmnXml
 } from '../src/core/bpmnEngine.mjs';
 import { BPMN_TEMPLATES } from '../src/core/templates.mjs';
 
 const SERVER_INFO = {
   name: 'bpm-studio-mcp',
-  version: '0.1.0'
+  version: '0.2.0'
 };
+
+const SUPABASE_URL =
+  process.env.BPM_SUPABASE_URL ||
+  process.env.VITE_SUPABASE_URL ||
+  'https://oysvscthvrnxiwshpssk.supabase.co';
+const SUPABASE_KEY =
+  process.env.BPM_SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  'sb_publishable_6nfNqAsEhd8AuG00ohvCOg_vfIbrArN';
+
+function normalizePin(raw) {
+  return String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 6);
+}
+
+async function supabaseRpc(fnName, body) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fnName}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${SUPABASE_KEY}`
+    },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Supabase RPC ${fnName} (${res.status}): ${errText}`);
+  }
+  return res.json();
+}
+
+async function broadcastRoomUpdate(pin, payload) {
+  const cleanPin = normalizePin(pin);
+  try {
+    await fetch(`${SUPABASE_URL}/realtime/v1/api/broadcast`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`
+      },
+      body: JSON.stringify({
+        messages: [
+          {
+            topic: `bpm-room:${cleanPin}`,
+            event: 'diagram_update',
+            payload
+          }
+        ]
+      })
+    });
+  } catch {
+    // Non-fatal: diagram is already persisted in Postgres
+  }
+}
 
 const TOOLS = [
   {
@@ -38,6 +98,52 @@ const TOOLS = [
         }
       },
       required: ['spec']
+    }
+  },
+  {
+    name: 'push_bpmn_to_room',
+    description:
+      'Genera o sube un diagrama BPMN 2.0 directo a una sala compartida de BPM Studio por su PIN y lo actualiza en tiempo real para todos los integrantes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pin: {
+          type: 'string',
+          description: 'PIN de 6 caracteres de la sala (ej. ABC-123).'
+        },
+        spec: {
+          type: 'object',
+          description: 'Especificación JSON del proceso (si no se envía xml).'
+        },
+        xml: {
+          type: 'string',
+          description: 'XML BPMN 2.0 directo (alternativa a spec).'
+        },
+        title: {
+          type: 'string',
+          description: 'Título opcional para actualizar el nombre de la sala.'
+        },
+        senderName: {
+          type: 'string',
+          description: 'Nombre que verán los compañeros (por defecto: "Agente IA").'
+        }
+      },
+      required: ['pin']
+    }
+  },
+  {
+    name: 'pull_bpmn_from_room',
+    description:
+      'Lee el diagrama BPMN actual de una sala compartida por su PIN para analizarlo, validarlo o modificarlo.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pin: {
+          type: 'string',
+          description: 'PIN de 6 caracteres de la sala (ej. ABC-123).'
+        }
+      },
+      required: ['pin']
     }
   },
   {
@@ -84,7 +190,7 @@ function readXmlInput(args) {
   throw new Error('Debes indicar "filePath" o "xml".');
 }
 
-function callTool(name, args = {}) {
+async function callTool(name, args = {}) {
   switch (name) {
     case 'list_bpmn_templates': {
       return {
@@ -118,6 +224,79 @@ function callTool(name, args = {}) {
                 issues,
                 xmlBytes: Buffer.byteLength(xml, 'utf8'),
                 xml: savedTo ? undefined : xml
+              },
+              null,
+              2
+            )
+          }
+        ]
+      };
+    }
+
+    case 'pull_bpmn_from_room': {
+      const cleanPin = normalizePin(args.pin);
+      if (cleanPin.length !== 6) throw new Error('PIN inválido (debe tener 6 caracteres).');
+      const room = await supabaseRpc('join_room_by_pin', { p_pin: cleanPin });
+      if (!room) throw new Error(`No existe ninguna sala con el PIN ${cleanPin}.`);
+      const parsed = parseBpmnXml(room.xml || '');
+      const issues = validateBpmnXml(room.xml || '');
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                pin: room.pin,
+                title: room.title,
+                admin_name: room.admin_name,
+                version: room.version,
+                updated_at: room.updated_at,
+                spec: parsed,
+                issues,
+                xml: room.xml
+              },
+              null,
+              2
+            )
+          }
+        ]
+      };
+    }
+
+    case 'push_bpmn_to_room': {
+      const cleanPin = normalizePin(args.pin);
+      if (cleanPin.length !== 6) throw new Error('PIN inválido (debe tener 6 caracteres).');
+      const xml = args.xml ? String(args.xml) : generateBpmnXml(args.spec);
+      const title = String(args.title || args.spec?.name || '').trim();
+      const senderName = String(args.senderName || 'Agente IA').trim();
+      const issues = validateBpmnXml(xml);
+
+      const updated = await supabaseRpc('update_room_diagram', {
+        p_pin: cleanPin,
+        p_title: title,
+        p_xml: xml
+      });
+
+      await broadcastRoomUpdate(cleanPin, {
+        xml,
+        title: title || 'Proceso BPMN',
+        senderId: `mcp-agent-${Date.now()}`,
+        senderName
+      });
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                ok: true,
+                pin: cleanPin,
+                version: updated.version,
+                updated_at: updated.updated_at,
+                issueCount: issues.length,
+                issues,
+                url: `https://bpm-studio-jade.vercel.app/?pin=${cleanPin}`
               },
               null,
               2
@@ -172,7 +351,7 @@ const rl = readline.createInterface({
   crlfDelay: Infinity
 });
 
-rl.on('line', (line) => {
+rl.on('line', async (line) => {
   const trimmed = line.trim();
   if (!trimmed) return;
 
@@ -218,7 +397,7 @@ rl.on('line', (line) => {
 
   if (method === 'tools/call') {
     try {
-      const result = callTool(params?.name, params?.arguments);
+      const result = await callTool(params?.name, params?.arguments);
       send({ jsonrpc: '2.0', id, result });
     } catch (err) {
       send({

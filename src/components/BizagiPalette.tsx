@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Rows3 } from 'lucide-react';
 
 interface PaletteSubItem {
   id: string;
@@ -349,6 +349,25 @@ export default function BizagiPalette({ modelerRef }: BizagiPaletteProps) {
     create.start(e.nativeEvent, shape);
   };
 
+  const addLaneToPool = () => {
+    const modeler = modelerRef.current;
+    if (!modeler) return;
+    setOpenGroupId(null);
+    try {
+      const registry = modeler.get('elementRegistry');
+      const modeling = modeler.get('modeling');
+      const pools = registry.filter((el: any) => el.type === 'bpmn:Participant');
+      if (pools.length === 0) {
+        return;
+      }
+      const lanes = registry.filter((el: any) => el.type === 'bpmn:Lane');
+      const target = lanes.length > 0 ? lanes[lanes.length - 1] : pools[0];
+      modeling.addLane(target, 'bottom');
+    } catch {
+      // ignore if diagram has no pool yet
+    }
+  };
+
   return (
     <div className="bz-palette" ref={rootRef} aria-label="Paleta BPMN">
       <div className="bz-palette-tools">
@@ -421,6 +440,16 @@ export default function BizagiPalette({ modelerRef }: BizagiPaletteProps) {
             </div>
           );
         })}
+        <div className="bz-palette-sep" />
+        <button
+          type="button"
+          className="bz-pal-btn bz-pal-lane"
+          title="Añadir carril (Rol / Lane) al pool"
+          onClick={addLaneToPool}
+        >
+          <Rows3 size={18} />
+          <span className="bz-pal-plus">+</span>
+        </button>
       </div>
     </div>
   );
