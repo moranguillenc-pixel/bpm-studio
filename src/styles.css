@@ -1,22 +1,27 @@
 :root {
-  --bg-app: #f4f6f8;
-  --bg-bar: #0f172a;
-  --bg-bar-hover: #1e293b;
-  --bg-panel: #ffffff;
-  --border: #d8e0ea;
-  --border-dark: #263348;
-  --text-main: #0f172a;
-  --text-muted: #526074;
-  --text-on-dark: #f1f5f9;
-  --text-on-dark-muted: #94a3b8;
-  --accent: #0ea5e9;
-  --accent-hover: #0284c7;
-  --danger: #dc2626;
+  /* Industrial Utilitarian — Warm Drafting Table + Deep Pine + Terracotta */
+  --bg-app: #f5f2eb;
+  --bg-bar: #131815;
+  --bg-bar-hover: #1f2722;
+  --bg-panel: #fbf9f4;
+  --border: #d5cfc1;
+  --border-dark: #28322c;
+  --text-main: #181a18;
+  --text-muted: #585d56;
+  --text-on-dark: #f2efe8;
+  --text-on-dark-muted: #98a299;
+  --accent: #c2410c;
+  --accent-hover: #9a3412;
+  --accent-soft: #fff1e8;
+  --accent-border: rgba(194, 65, 12, 0.38);
+  --teal: #0f766e;
+  --teal-soft: #e6f4f1;
+  --danger: #b91c1c;
   --danger-bg: #fef2f2;
-  --warning: #d97706;
-  --warning-bg: #fffbeb;
-  --ok: #059669;
-  --ok-bg: #ecfdf5;
+  --warning: #b45309;
+  --warning-bg: #fef7e6;
+  --ok: #047857;
+  --ok-bg: #e7f6f0;
   --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -48,15 +53,14 @@ body,
 /* Top Ribbon Toolbar */
 .topbar {
   height: 54px;
-  background: linear-gradient(180deg, #0f172a 0%, #0b1222 100%);
+  background: #131815;
   color: var(--text-on-dark);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 14px;
   gap: 10px;
-  border-bottom: 1px solid #1e293b;
-  box-shadow: 0 2px 12px rgba(2, 6, 23, 0.25);
+  border-bottom: 1px solid #28322c;
   flex-shrink: 0;
   z-index: 20;
   overflow-x: auto;
@@ -87,13 +91,14 @@ body,
 .brand-mark {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
-  background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+  border-radius: 5px;
+  background: var(--accent);
   display: grid;
   place-items: center;
-  color: #fff;
+  color: #fffaf5;
+  font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 12px;
   letter-spacing: -0.02em;
 }
 
@@ -105,12 +110,13 @@ body,
 
 .brand-badge {
   font-size: 10px;
+  font-family: var(--font-mono);
   font-weight: 600;
-  color: #7dd3fc;
-  background: rgba(14, 165, 233, 0.14);
-  border: 1px solid rgba(14, 165, 233, 0.3);
+  color: #fdba74;
+  background: rgba(194, 65, 12, 0.2);
+  border: 1px solid rgba(251, 146, 60, 0.35);
   padding: 2px 6px;
-  border-radius: 999px;
+  border-radius: 4px;
 }
 
 .doc-title-input {
@@ -175,7 +181,7 @@ body,
 .tb-btn.active {
   background: var(--bg-bar-hover);
   border-color: var(--accent);
-  color: #7dd3fc;
+  color: #fdba74;
 }
 
 .tb-btn.icon-only {
@@ -219,7 +225,7 @@ body,
 /* Multi-diagram Sheet Tab Bar */
 .sheet-bar {
   height: 36px;
-  background: #f1f5f9;
+  background: #ece7dc;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -240,10 +246,10 @@ body,
   align-items: center;
   gap: 6px;
   padding: 0 10px;
-  border-radius: 7px;
+  border-radius: 5px;
   border: 1px solid transparent;
   background: transparent;
-  color: #475569;
+  color: #4f544e;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -252,15 +258,14 @@ body,
 }
 
 .sheet-tab:hover {
-  background: #e2e8f0;
-  color: #0f172a;
+  background: #e1dbd0;
+  color: #181a18;
 }
 
 .sheet-tab.active {
-  background: #ffffff;
+  background: var(--bg-panel);
   border-color: var(--border);
-  color: #0284c7;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  color: var(--accent);
 }
 
 .sheet-rename-input {
@@ -328,12 +333,9 @@ body,
   flex: 1;
   position: relative;
   min-width: 0;
-  background-color: #f4f7fb;
-  background-image:
-    radial-gradient(circle at 22% 18%, rgba(14, 165, 233, 0.08), transparent 42%),
-    radial-gradient(circle at 82% 84%, rgba(99, 102, 241, 0.06), transparent 40%),
-    radial-gradient(#cbd5e1 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 20px 20px;
+  background-color: #f6f3ec;
+  background-image: radial-gradient(#cfc8b8 1px, transparent 1px);
+  background-size: 20px 20px;
 }
 
 .bpmn-canvas {
@@ -408,9 +410,9 @@ body,
 
 .bz-pal-btn:hover,
 .bz-pal-btn.open {
-  background: #e0f2fe;
-  border-color: rgba(14, 165, 233, 0.45);
-  color: #0369a1;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
 }
 
 .bz-pal-arrow {
@@ -419,12 +421,12 @@ body,
   bottom: 2px;
   width: 12px;
   height: 12px;
-  border-radius: 999px;
-  background: #ffffff;
-  color: #0284c7;
+  border-radius: 3px;
+  background: #fbf9f4;
+  color: var(--accent);
   display: grid;
   place-items: center;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.18);
+  border: 1px solid var(--border);
 }
 
 .bz-pal-flyout {
@@ -471,8 +473,8 @@ body,
 }
 
 .bz-pal-subitem:hover {
-  background: #f0f9ff;
-  border-color: rgba(14, 165, 233, 0.35);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 .bz-pal-subicon {
@@ -574,7 +576,7 @@ body,
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   border-bottom: 1px solid var(--border);
-  background: #f8fafc;
+  background: #ece7dc;
 }
 
 .drawer-tab {
@@ -594,13 +596,13 @@ body,
 
 .drawer-tab:hover {
   color: var(--text-main);
-  background: #f1f5f9;
+  background: #e1dbd0;
 }
 
 .drawer-tab.active {
-  color: var(--accent-hover);
+  color: var(--accent);
   border-bottom-color: var(--accent);
-  background: #ffffff;
+  background: var(--bg-panel);
 }
 
 .drawer-body {
@@ -1043,8 +1045,8 @@ select.field-input option {
 }
 
 .mode-card.highlight {
-  border-color: rgba(14, 165, 233, 0.45);
-  background: #f0f9ff;
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
 }
 
 .mode-card:disabled {
@@ -1063,15 +1065,15 @@ select.field-input option {
 }
 
 .mode-icon.blue {
-  background: linear-gradient(135deg, #0ea5e9, #2563eb);
+  background: #c2410c;
 }
 
 .mode-icon.green {
-  background: linear-gradient(135deg, #10b981, #059669);
+  background: #0f766e;
 }
 
 .mode-icon.slate {
-  background: linear-gradient(135deg, #475569, #1e293b);
+  background: #2f3a34;
 }
 
 .mode-text {
@@ -1110,9 +1112,9 @@ select.field-input option {
 }
 
 .pin-hero {
-  background: #f0f9ff;
-  border: 1px solid #bae6fd;
-  border-radius: 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 6px;
   padding: 16px;
   text-align: center;
   display: flex;
@@ -1121,10 +1123,11 @@ select.field-input option {
 }
 
 .pin-hero-label {
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.1em;
-  color: #0284c7;
+  color: var(--accent);
 }
 
 .pin-hero-code {
@@ -1243,7 +1246,7 @@ select.field-input option {
 
 .option-pill.selected {
   border-color: var(--accent);
-  background: #e0f2fe;
+  background: var(--accent-soft);
 }
 
 .option-pill strong {
@@ -1337,7 +1340,7 @@ select.field-input option {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
-  color: #0284c7;
+  color: var(--accent);
 }
 
 .recent-del {
@@ -1394,7 +1397,7 @@ select.field-input option {
 .type-dd-trigger:hover,
 .type-dd-trigger.open {
   border-color: var(--accent);
-  background: #f0f9ff;
+  background: var(--accent-soft);
 }
 
 .type-dd-label {
@@ -1477,8 +1480,8 @@ select.field-input option {
 }
 
 .type-dd-item.selected {
-  background: #e0f2fe;
-  border-color: rgba(14, 165, 233, 0.35);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 .type-dd-item-top {
@@ -1527,14 +1530,16 @@ select.field-input option {
 }
 
 .floating-type-kind {
-  font-size: 10.5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #0284c7;
-  background: #e0f2fe;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
   padding: 3px 7px;
-  border-radius: 6px;
+  border-radius: 4px;
   white-space: nowrap;
 }
 
@@ -1557,10 +1562,10 @@ select.field-input option {
 }
 
 .floating-action-btn {
-  border: 1px solid rgba(14, 165, 233, 0.45);
-  background: #0ea5e9;
-  color: #ffffff;
-  border-radius: 7px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fffaf5;
+  border-radius: 5px;
   padding: 5px 9px;
   font-size: 12px;
   font-weight: 650;
@@ -1569,7 +1574,7 @@ select.field-input option {
 }
 
 .floating-action-btn:hover {
-  background: #0284c7;
+  background: var(--accent-hover);
 }
 
 /* Auth Banner & Cloud Rooms */
@@ -1625,7 +1630,7 @@ select.field-input option {
 .link-btn {
   border: none;
   background: transparent;
-  color: #0284c7;
+  color: var(--accent);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -1655,7 +1660,7 @@ select.field-input option {
 
 /* +Lane Button in BizagiPalette */
 .bz-pal-lane {
-  color: #0284c7;
+  color: var(--teal);
 }
 
 .bz-pal-plus {
@@ -1664,8 +1669,8 @@ select.field-input option {
   top: 2px;
   width: 13px;
   height: 13px;
-  border-radius: 999px;
-  background: #0284c7;
+  border-radius: 3px;
+  background: var(--teal);
   color: #ffffff;
   font-size: 10px;
   font-weight: 800;
@@ -1696,11 +1701,11 @@ select.field-input option {
 }
 
 .overview-hero {
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 14px;
-  background: linear-gradient(145deg, #0f172a 0%, #1e293b 100%);
-  color: #f8fafc;
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
+  background: #131815;
+  border: 1px solid #28322c;
+  color: #f2efe8;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1714,11 +1719,12 @@ select.field-input option {
 }
 
 .overview-badge {
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #7dd3fc;
+  color: #fdba74;
 }
 
 .overview-health {
@@ -1781,9 +1787,9 @@ select.field-input option {
 }
 
 .overview-tips {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
+  background: #f2eee4;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   padding: 11px 12px;
   display: flex;
   flex-direction: column;
@@ -1795,7 +1801,7 @@ select.field-input option {
   align-items: center;
   gap: 8px;
   font-size: 11.5px;
-  color: #334155;
+  color: #2f332e;
 }
 
 .tip-row kbd {
@@ -1803,11 +1809,11 @@ select.field-input option {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
-  color: #0f172a;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
+  color: #181a18;
+  background: #fbf9f4;
+  border: 1px solid #bfb8a6;
   border-bottom-width: 2px;
-  border-radius: 5px;
+  border-radius: 4px;
   padding: 2px 6px;
   min-width: 68px;
   text-align: center;
