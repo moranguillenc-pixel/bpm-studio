@@ -99,7 +99,9 @@ const TYPE_LABELS_ES: Record<string, string> = {
   'bpmn:IntermediateCatchEvent': 'Evento Intermedio (Espera)',
   'bpmn:SequenceFlow': 'Flujo de Secuencia',
   'bpmn:Participant': 'Pool / Participante',
-  'bpmn:Lane': 'Carril / Rol'
+  'bpmn:Lane': 'Carril / Rol',
+  'bpmn:SubProcess': 'Subproceso',
+  'bpmn:CallActivity': 'Actividad de Llamada'
 };
 
 const MCP_SNIPPET = `{
@@ -498,15 +500,35 @@ export default function App() {
     notify('Nuevo diagrama en blanco creado');
   };
 
+  const handleToggleSubProcess = () => {
+    if (!selected || !modelerRef.current || selected.type !== 'bpmn:SubProcess') return;
+    try {
+      const modeler = modelerRef.current;
+      const modeling = modeler.get('modeling');
+      const selection = modeler.get('selection');
+      const el = selected.rawElement;
+      const wasExpanded = Boolean(el.di?.isExpanded);
+      modeling.toggleCollapse(el);
+      selection.select(el);
+      notify(wasExpanded ? 'Subproceso colapsado (+)' : 'Subproceso expandido');
+    } catch (err: any) {
+      notify(`No se pudo cambiar vista: ${err?.message ?? ''}`);
+    }
+  };
+
   const handleReplaceOption = (opt: BpmnTypeOption) => {
     if (!selected || !modelerRef.current) return;
     try {
       const modeler = modelerRef.current;
       const bpmnReplace = modeler.get('bpmnReplace');
       const selection = modeler.get('selection');
+      const extra: Record<string, any> = {};
+      if (opt.eventDefinitionType) extra.eventDefinitionType = opt.eventDefinitionType;
+      if (opt.key === 'sub-expanded') extra.isExpanded = true;
+      if (opt.key === 'sub-collapsed') extra.isExpanded = false;
       const nextEl = bpmnReplace.replaceElement(selected.rawElement, {
         type: opt.type,
-        ...(opt.eventDefinitionType ? { eventDefinitionType: opt.eventDefinitionType } : {})
+        ...extra
       });
       if (nextEl) {
         selection.select(nextEl);
@@ -1046,6 +1068,16 @@ export default function App() {
                   compact
                 />
               )}
+              {selected.type === 'bpmn:SubProcess' && (
+                <button
+                  type="button"
+                  className="floating-action-btn"
+                  onClick={handleToggleSubProcess}
+                  title="Expandir o colapsar el subproceso"
+                >
+                  {selected.rawElement?.di?.isExpanded ? 'Colapsar (+)' : 'Expandir'}
+                </button>
+              )}
               {(selected.type === 'bpmn:Participant' || selected.type === 'bpmn:Lane') && (
                 <button
                   type="button"
@@ -1143,6 +1175,22 @@ export default function App() {
                           <span className="meta-chip">
                             {TYPE_LABELS_ES[selected.type] || selected.type}
                           </span>
+                        </div>
+                      )}
+
+                      {selected.type === 'bpmn:SubProcess' && (
+                        <div className="field-group">
+                          <span className="field-label">Vista del subproceso</span>
+                          <button
+                            type="button"
+                            className="panel-btn primary"
+                            style={{ width: '100%' }}
+                            onClick={handleToggleSubProcess}
+                          >
+                            {selected.rawElement?.di?.isExpanded
+                              ? 'Colapsar subproceso (+)'
+                              : 'Expandir subproceso'}
+                          </button>
                         </div>
                       )}
 

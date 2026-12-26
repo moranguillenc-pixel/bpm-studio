@@ -14,6 +14,9 @@ const VALID_NODE_TYPES = new Set([
   'manualTask',
   'sendTask',
   'receiveTask',
+  'businessRuleTask',
+  'subProcess',
+  'callActivity',
   'exclusiveGateway',
   'parallelGateway',
   'inclusiveGateway'

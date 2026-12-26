@@ -259,7 +259,32 @@ const PALETTE_GROUPS: PaletteGroupDef[] = [
     label: 'Subproceso',
     iconClass: 'bpmn-icon-subprocess-expanded',
     type: 'bpmn:SubProcess',
-    isExpanded: true
+    isExpanded: true,
+    subItems: [
+      {
+        id: 'sub-expanded',
+        label: 'Subproceso Expandido',
+        desc: 'Contenedor grande para dibujar pasos dentro.',
+        iconClass: 'bpmn-icon-subprocess-expanded',
+        type: 'bpmn:SubProcess',
+        isExpanded: true
+      },
+      {
+        id: 'sub-collapsed',
+        label: 'Subproceso Colapsado (+)',
+        desc: 'Caja compacta con (+) que puedes expandir luego.',
+        iconClass: 'bpmn-icon-subprocess-collapsed',
+        type: 'bpmn:SubProcess',
+        isExpanded: false
+      },
+      {
+        id: 'sub-call',
+        label: 'Actividad de Llamada',
+        desc: 'Invoca otro proceso reutilizable (borde grueso).',
+        iconClass: 'bpmn-icon-call-activity',
+        type: 'bpmn:CallActivity'
+      }
+    ]
   },
   {
     id: 'data-object',
@@ -343,9 +368,13 @@ export default function BizagiPalette({ modelerRef }: BizagiPaletteProps) {
 
     const attrs: Record<string, any> = { type: def.type };
     if (def.eventDefinitionType) attrs.eventDefinitionType = def.eventDefinitionType;
-    if (def.isExpanded) attrs.isExpanded = true;
+    if (typeof def.isExpanded === 'boolean') attrs.isExpanded = def.isExpanded;
 
     const shape = elementFactory.createShape(attrs);
+    if (def.type === 'bpmn:SubProcess' && def.isExpanded) {
+      shape.width = 320;
+      shape.height = 180;
+    }
     create.start(e.nativeEvent, shape);
   };
 

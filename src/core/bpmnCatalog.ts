@@ -5,7 +5,7 @@ export interface BpmnTypeOption {
   label: string;
   shortTag: string;
   description: string;
-  group: 'task' | 'gateway' | 'event-start' | 'event-intermediate' | 'event-end';
+  group: 'task' | 'gateway' | 'subprocess' | 'event-start' | 'event-intermediate' | 'event-end';
 }
 
 export const TASK_OPTIONS: BpmnTypeOption[] = [
@@ -230,15 +230,46 @@ export const EVENT_OPTIONS: BpmnTypeOption[] = [
   }
 ];
 
+export const SUBPROCESS_OPTIONS: BpmnTypeOption[] = [
+  {
+    key: 'sub-expanded',
+    type: 'bpmn:SubProcess',
+    label: 'Subproceso Expandido',
+    shortTag: 'Expandido',
+    description: 'Caja grande donde puedes arrastrar y dibujar tareas dentro directamente.',
+    group: 'subprocess'
+  },
+  {
+    key: 'sub-collapsed',
+    type: 'bpmn:SubProcess',
+    label: 'Subproceso Colapsado (+)',
+    shortTag: 'Colapsado',
+    description: 'Se ve compacto con un signo (+); ideal para procesos muy grandes.',
+    group: 'subprocess'
+  },
+  {
+    key: 'call-activity',
+    type: 'bpmn:CallActivity',
+    label: 'Actividad de Llamada (Reutilizable)',
+    shortTag: 'Llamada',
+    description: 'Invoca otro proceso externo reutilizable (borde grueso).',
+    group: 'subprocess'
+  }
+];
+
 export const ALL_OPTIONS: BpmnTypeOption[] = [
   ...TASK_OPTIONS,
   ...GATEWAY_OPTIONS,
+  ...SUBPROCESS_OPTIONS,
   ...EVENT_OPTIONS
 ];
 
 export function getOptionsForElement(elementType: string): BpmnTypeOption[] {
   if (elementType.endsWith('Task')) return TASK_OPTIONS;
   if (elementType.endsWith('Gateway')) return GATEWAY_OPTIONS;
+  if (elementType === 'bpmn:SubProcess' || elementType === 'bpmn:CallActivity') {
+    return SUBPROCESS_OPTIONS;
+  }
   if (elementType.includes('Event')) return EVENT_OPTIONS;
   return [];
 }
