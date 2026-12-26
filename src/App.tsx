@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import BpmnModeler from 'bpmn-js/lib/Modeler';
+import { isExpanded as isBpmnExpanded } from 'bpmn-js/lib/util/DiUtil';
 import {
   AlertTriangle,
   Bot,
@@ -64,6 +65,7 @@ interface SelectedInfo {
   id: string;
   type: string;
   eventDefinitionType?: string;
+  isExpanded?: boolean;
   name: string;
   documentation: string;
   rawElement: any;
@@ -418,6 +420,7 @@ export default function App() {
         id: bo.id,
         type: bo.$type,
         eventDefinitionType: evDef,
+        isExpanded: bo.$type === 'bpmn:SubProcess' ? Boolean(isBpmnExpanded(el)) : undefined,
         name: bo.name ?? '',
         documentation: docText,
         rawElement: el
@@ -504,13 +507,29 @@ export default function App() {
     if (!selected || !modelerRef.current || selected.type !== 'bpmn:SubProcess') return;
     try {
       const modeler = modelerRef.current;
-      const modeling = modeler.get('modeling');
+      const bpmnReplace = modeler.get('bpmnReplace');
       const selection = modeler.get('selection');
       const el = selected.rawElement;
-      const wasExpanded = Boolean(el.di?.isExpanded);
-      modeling.toggleCollapse(el);
-      selection.select(el);
-      notify(wasExpanded ? 'Subproceso colapsado (+)' : 'Subproceso expandido');
+      const wasExpanded = Boolean(isBpmnExpanded(el));
+      const nextExpanded = !wasExpanded;
+      const nextEl = bpmnReplace.replaceElement(el, {
+        type: 'bpmn:SubProcess',
+        isExpanded: nextExpanded
+      });
+      if (nextEl) {
+        selection.select(nextEl);
+        const bo = nextEl.businessObject;
+        setSelected({
+          id: bo.id,
+          type: bo.$type,
+          eventDefinitionType: bo.eventDefinitions?.[0]?.$type,
+          isExpanded: nextExpanded,
+          name: bo.name ?? '',
+          documentation: bo.documentation?.[0]?.text ?? '',
+          rawElement: nextEl
+        });
+      }
+      notify(nextExpanded ? 'Subproceso expandido' : 'Subproceso colapsado (+)');
     } catch (err: any) {
       notify(`No se pudo cambiar vista: ${err?.message ?? ''}`);
     }
@@ -537,6 +556,7 @@ export default function App() {
           id: bo.id,
           type: bo.$type,
           eventDefinitionType: bo.eventDefinitions?.[0]?.$type,
+          isExpanded: bo.$type === 'bpmn:SubProcess' ? Boolean(isBpmnExpanded(nextEl)) : undefined,
           name: bo.name ?? '',
           documentation: bo.documentation?.[0]?.text ?? '',
           rawElement: nextEl
@@ -1075,7 +1095,7 @@ export default function App() {
                   onClick={handleToggleSubProcess}
                   title="Expandir o colapsar el subproceso"
                 >
-                  {selected.rawElement?.di?.isExpanded ? 'Colapsar (+)' : 'Expandir'}
+                  {selected.isExpanded ? 'Colapsar (+)' : 'Expandir'}
                 </button>
               )}
               {(selected.type === 'bpmn:Participant' || selected.type === 'bpmn:Lane') && (
@@ -1187,7 +1207,7 @@ export default function App() {
                             style={{ width: '100%' }}
                             onClick={handleToggleSubProcess}
                           >
-                            {selected.rawElement?.di?.isExpanded
+                            {selected.isExpanded
                               ? 'Colapsar subproceso (+)'
                               : 'Expandir subproceso'}
                           </button>
