@@ -548,6 +548,18 @@ export default function App() {
     };
   }, []);
 
+  // Live process stats for empty Props inspector
+  const processStats = useMemo(() => {
+    const laneCount = docMarkdown.match(/\*\*Roles \/ Carriles:\*\*\s*(\d+)/)?.[1] ?? '0';
+    const nodeCount = docMarkdown.match(/\*\*Elementos:\*\*\s*(\d+)/)?.[1] ?? '0';
+    const flowCount = docMarkdown.match(/\*\*Flujos de secuencia:\*\*\s*(\d+)/)?.[1] ?? '0';
+    return {
+      lanes: Number(laneCount),
+      nodes: Number(nodeCount),
+      flows: Number(flowCount)
+    };
+  }, [docMarkdown]);
+
   const errorCount = useMemo(
     () => issues.filter((i) => i.severity === 'error').length,
     [issues]
@@ -1361,8 +1373,13 @@ export default function App() {
           )}
           {!presenting && (
             <div className="status-hint">
-              {lastSaved ? `Guardado ${lastSaved} • ` : ''}
-              Compatible con Bizagi Modeler (BPMN 2.0) • Doble clic para editar etiquetas
+              <span className="status-chip">
+                {processStats.lanes} carriles • {processStats.nodes} nodos • {processStats.flows} flujos
+              </span>
+              {lastSaved && <span className="status-sep">•</span>}
+              {lastSaved && <span>{lastSaved}</span>}
+              <span className="status-sep">•</span>
+              <span>Bizagi BPMN 2.0</span>
             </div>
           )}
         </div>
@@ -1404,9 +1421,68 @@ export default function App() {
               {activeTab === 'props' && (
                 <>
                   {!selected ? (
-                    <div className="empty-state">
-                      Selecciona una tarea, compuerta, evento, carril o flujo en el
-                      lienzo para editar su nombre y documentación.
+                    <div className="inspector-overview">
+                      <div className="overview-hero">
+                        <div className="overview-hero-top">
+                          <span className="overview-badge">Resumen en vivo</span>
+                          <span
+                            className={`overview-health ${
+                              errorCount > 0 ? 'err' : warningCount > 0 ? 'warn' : 'ok'
+                            }`}
+                          >
+                            {errorCount > 0
+                              ? `${errorCount} error(es)`
+                              : warningCount > 0
+                                ? `${warningCount} aviso(s)`
+                                : 'Válido'}
+                          </span>
+                        </div>
+                        <h3 className="overview-title">{processName}</h3>
+                        <div className="overview-stats">
+                          <div className="stat-box">
+                            <strong>{processStats.lanes}</strong>
+                            <span>Carriles</span>
+                          </div>
+                          <div className="stat-box">
+                            <strong>{processStats.nodes}</strong>
+                            <span>Nodos</span>
+                          </div>
+                          <div className="stat-box">
+                            <strong>{processStats.flows}</strong>
+                            <span>Flujos</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="overview-tips">
+                        <span className="field-label">Atajos rápidos</span>
+                        <div className="tip-row">
+                          <kbd>Doble clic</kbd>
+                          <span>Renombrar tarea, carril o pestaña</span>
+                        </div>
+                        <div className="tip-row">
+                          <kbd>▸ Paleta</kbd>
+                          <span>Ver tipos de eventos, tareas y compuertas</span>
+                        </div>
+                        <div className="tip-row">
+                          <kbd>Ctrl + Z</kbd>
+                          <span>Deshacer último cambio</span>
+                        </div>
+                        <div className="tip-row">
+                          <kbd>+ Carril</kbd>
+                          <span>Agregar nueva área o rol al pool</span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="panel-btn primary"
+                        style={{ width: '100%' }}
+                        onClick={() => setActiveTab('ai')}
+                      >
+                        <Bot size={14} />
+                        Generar o importar con IA / JSON
+                      </button>
                     </div>
                   ) : (
                     <>
