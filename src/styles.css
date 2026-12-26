@@ -354,9 +354,15 @@ body,
   padding: 8px 10px;
   font-size: 13px;
   font-family: var(--font-sans);
-  color: var(--text-main);
-  background: #fff;
+  color: #0f172a;
+  background: #ffffff;
+  color-scheme: light;
   outline: none;
+}
+
+select.field-input option {
+  color: #0f172a;
+  background-color: #ffffff;
 }
 
 .field-input:focus,
@@ -878,4 +884,196 @@ body,
   to {
     transform: rotate(360deg);
   }
+}
+
+/* Bizagi-style Inspector Controls */
+.type-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.type-chip {
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.type-chip:hover {
+  border-color: var(--accent);
+  background: #f0f9ff;
+}
+
+.type-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 2px solid #1e293b;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.color-swatch:hover {
+  transform: scale(1.15);
+}
+
+/* Modal Option Pills & Recent Rooms */
+.option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.option-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.option-pill:hover {
+  border-color: var(--accent);
+  background: #f8fafc;
+}
+
+.option-pill.selected {
+  border-color: var(--accent);
+  background: #e0f2fe;
+}
+
+.option-pill strong {
+  font-size: 12.5px;
+  color: #0f172a;
+}
+
+.option-pill span {
+  font-size: 11px;
+  color: #475569;
+}
+
+.solo-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mode-card.compact {
+  padding: 10px 11px;
+  gap: 9px;
+}
+
+.mode-icon.amber {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+}
+
+.recent-section {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recent-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+
+.recent-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.recent-open {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.recent-open:hover {
+  border-color: var(--accent);
+  background: #f0f9ff;
+}
+
+.recent-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-pin {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #0284c7;
+}
+
+.recent-del {
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: #64748b;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.recent-del:hover {
+  color: #dc2626;
+  border-color: #fecaca;
+  background: #fef2f2;
 }

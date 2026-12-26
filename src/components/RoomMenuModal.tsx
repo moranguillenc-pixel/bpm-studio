@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
   Check,
+  Clock,
   Copy,
   Crown,
+  FilePlus2,
   Link2,
   Loader2,
   LogIn,
   PlusCircle,
+  Trash2,
   User,
   Users,
   X
@@ -15,13 +18,17 @@ import {
   createSharedRoom,
   formatPin,
   getClientId,
+  getRecentRooms,
   getSavedUserName,
   hasAdminToken,
   isSupabaseConfigured,
   joinSharedRoom,
   normalizePin,
   pickUserColor,
+  removeRecentRoom,
+  saveRecentRoom,
   saveUserName,
+  type RecentRoom,
   type RoomRecord,
   type RoomSession
 } from '../core/collab';
@@ -39,8 +46,32 @@ interface RoomMenuModalProps {
   currentProcessName: string;
   onClose: () => void;
   onSolo: () => void;
+  onNewBlankSolo: () => void;
   onEnterRoom: (session: RoomSession, room: RoomRecord) => void;
 }
+
+const CREATE_OPTIONS = [
+  {
+    key: 'blank',
+    label: 'Nuevo diagrama (en blanco)',
+    hint: 'Empieza limpio con inicio, 1 tarea y fin'
+  },
+  {
+    key: '__current__',
+    label: 'Usar el diagrama actual del lienzo',
+    hint: 'Sube a la sala lo que ya tienes dibujado'
+  },
+  {
+    key: 'ecommerce-order',
+    label: 'Plantilla: Pedido E-Commerce',
+    hint: '3 carriles (Cliente, Ventas, Almacén)'
+  },
+  {
+    key: 'leave-request',
+    label: 'Plantilla: Solicitud de Permiso',
+    hint: 'Flujo de aprobación RR.HH.'
+  }
+];
 
 export default function RoomMenuModal({
   open,
@@ -51,15 +82,17 @@ export default function RoomMenuModal({
   currentProcessName,
   onClose,
   onSolo,
+  onNewBlankSolo,
   onEnterRoom
 }: RoomMenuModalProps) {
   const [view, setView] = useState<ModalView>(initialView);
   const [userName, setUserName] = useState(() => getSavedUserName());
   const [workTitle, setWorkTitle] = useState(currentProcessName);
-  const [templateKey, setTemplateKey] = useState<string>('ecommerce-order');
+  const [templateKey, setTemplateKey] = useState<string>('blank');
   const [pinInput, setPinInput] = useState(initialPin ? formatPin(initialPin) : '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [recentRooms, setRecentRooms] = useState<RecentRoom[]>([]);
   const [createdData, setCreatedData] = useState<{
     session: RoomSession;
     room: RoomRecord;
@@ -71,6 +104,7 @@ export default function RoomMenuModal({
     setView(initialView);
     setError('');
     setCreatedData(null);
+    setRecentRooms(getRecentRooms());
     setWorkTitle(currentProcessName || 'Nuevo Proceso');
     if (initialPin) {
       setPinInput(formatPin(initialPin));
@@ -105,9 +139,9 @@ export default function RoomMenuModal({
       let xml: string;
       if (templateKey === '__current__') {
         const current = await currentXmlGetter();
-        xml = current || generateBpmnXml(BPMN_TEMPLATES[0].spec);
+        xml = current || generateBpmnXml(BPMN_TEMPLATES[2].spec);
       } else {
-        const tpl = BPMN_TEMPLATES.find((t) => t.key === templateKey) || BPMN_TEMPLATES[0];
+        const tpl = BPMN_TEMPLATES.find((t) => t.key === templateKey) || BPMN_TEMPLATES[2];
         xml = generateBpmnXml({
           ...tpl.spec,
           name: workTitle.trim()
@@ -125,6 +159,12 @@ export default function RoomMenuModal({
         clientId,
         color: pickUserColor(clientId)
       };
+      saveRecentRoom({
+        pin: room.pin,
+        title: room.title,
+        adminName: room.admin_name,
+        isAdmin: true
+      });
       setCreatedData({ session, room });
       setView('created');
     } catch (err: any) {
@@ -134,14 +174,10 @@ export default function RoomMenuModal({
     }
   };
 
-  const handleJoinSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const joinWithPin = async (pinToUse: string, nameToUse: string) => {
     setError('');
-    if (!userName.trim()) {
-      setError('Escribe tu nombre para que tu equipo te vea en la sala.');
-      return;
-    }
-    const cleanPin = normalizePin(pinInput);
+    const cleanName = nameToUse.trim() || getSavedUserName() || 'Invitado';
+    const cleanPin = normalizePin(pinToUse);
     if (cleanPin.length !== 6) {
       setError('Ingresa el PIN de 6 caracteres (ej. K7M-9P2).');
       return;
@@ -149,23 +185,39 @@ export default function RoomMenuModal({
     setLoading(true);
     try {
       const room = await joinSharedRoom(cleanPin);
-      saveUserName(userName.trim());
+      saveUserName(cleanName);
       const clientId = getClientId();
+      const isAdmin = hasAdminToken(room.pin);
       const session: RoomSession = {
         pin: room.pin,
         title: room.title,
         adminName: room.admin_name,
-        userName: userName.trim(),
-        isAdmin: hasAdminToken(room.pin),
+        userName: cleanName,
+        isAdmin,
         clientId,
         color: pickUserColor(clientId)
       };
+      saveRecentRoom({
+        pin: room.pin,
+        title: room.title,
+        adminName: room.admin_name,
+        isAdmin
+      });
       onEnterRoom(session, room);
     } catch (err: any) {
       setError(err?.message ?? 'No se pudo unir a la sala.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleJoinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userName.trim()) {
+      setError('Escribe tu nombre para que tu equipo te vea en la sala.');
+      return;
+    }
+    await joinWithPin(pinInput, userName);
   };
 
   const shareUrl = createdData
@@ -199,6 +251,7 @@ export default function RoomMenuModal({
                 disabled={!isSupabaseConfigured}
                 onClick={() => {
                   setError('');
+                  setTemplateKey('blank');
                   setView('create');
                 }}
               >
@@ -228,21 +281,67 @@ export default function RoomMenuModal({
                 </div>
               </button>
 
-              <button className="mode-card" onClick={onSolo}>
-                <div className="mode-icon slate">
-                  <User size={20} />
-                </div>
-                <div className="mode-text">
-                  <strong>Modo solitario</strong>
-                  <span>Trabaja directo en tu navegador con autoguardado local.</span>
-                </div>
-              </button>
+              <div className="solo-row">
+                <button className="mode-card compact" onClick={onNewBlankSolo}>
+                  <div className="mode-icon amber">
+                    <FilePlus2 size={18} />
+                  </div>
+                  <div className="mode-text">
+                    <strong>Nuevo diagrama</strong>
+                    <span>Lienzo en blanco (solitario)</span>
+                  </div>
+                </button>
+                <button className="mode-card compact" onClick={onSolo}>
+                  <div className="mode-icon slate">
+                    <User size={18} />
+                  </div>
+                  <div className="mode-text">
+                    <strong>Seguir en solitario</strong>
+                    <span>Continuar diagrama local</span>
+                  </div>
+                </button>
+              </div>
             </div>
-            {!isSupabaseConfigured && (
-              <div className="modal-error">
-                Supabase no está configurado en este entorno; solo está disponible el modo solitario.
+
+            {isSupabaseConfigured && recentRooms.length > 0 && (
+              <div className="recent-section">
+                <div className="recent-title">
+                  <Clock size={12} />
+                  <span>Tus salas guardadas en la nube</span>
+                </div>
+                <div className="recent-list">
+                  {recentRooms.map((r) => (
+                    <div key={r.pin} className="recent-item">
+                      <button
+                        type="button"
+                        className="recent-open"
+                        disabled={loading}
+                        onClick={() => void joinWithPin(r.pin, userName || r.adminName)}
+                      >
+                        <span className="recent-name">
+                          {r.isAdmin && <Crown size={11} color="#f59e0b" />}
+                          {r.title}
+                        </span>
+                        <span className="recent-pin">{formatPin(r.pin)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="recent-del"
+                        title="Quitar de recientes"
+                        onClick={() => {
+                          removeRecentRoom(r.pin);
+                          setRecentRooms(getRecentRooms());
+                        }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
+
+            {error && <div className="modal-error">{error}</div>}
           </div>
         )}
 
@@ -283,22 +382,20 @@ export default function RoomMenuModal({
             </div>
 
             <div className="field-group">
-              <label className="field-label" htmlFor="room-template">
-                Diagrama inicial
-              </label>
-              <select
-                id="room-template"
-                className="field-input"
-                value={templateKey}
-                onChange={(e) => setTemplateKey(e.target.value)}
-              >
-                <option value="__current__">Usar el diagrama actual del lienzo</option>
-                {BPMN_TEMPLATES.map((t) => (
-                  <option key={t.key} value={t.key}>
-                    Plantilla: {t.title}
-                  </option>
+              <span className="field-label">Diagrama inicial</span>
+              <div className="option-list">
+                {CREATE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    className={`option-pill ${templateKey === opt.key ? 'selected' : ''}`}
+                    onClick={() => setTemplateKey(opt.key)}
+                  >
+                    <strong>{opt.label}</strong>
+                    <span>{opt.hint}</span>
+                  </button>
                 ))}
-              </select>
+              </div>
             </div>
 
             {error && <div className="modal-error">{error}</div>}

@@ -8,6 +8,7 @@ import {
   Crown,
   Download,
   FileCode2,
+  FilePlus2,
   FileText,
   FolderOpen,
   Image as ImageIcon,
@@ -62,6 +63,63 @@ interface SelectedInfo {
 }
 
 const DEFAULT_TEMPLATE = BPMN_TEMPLATES[0];
+
+const TASK_TYPES = [
+  { type: 'bpmn:Task', label: 'Simple' },
+  { type: 'bpmn:UserTask', label: 'Usuario' },
+  { type: 'bpmn:ManualTask', label: 'Manual' },
+  { type: 'bpmn:ServiceTask', label: 'Servicio' },
+  { type: 'bpmn:ScriptTask', label: 'Script' },
+  { type: 'bpmn:SendTask', label: 'Envío' },
+  { type: 'bpmn:ReceiveTask', label: 'Recepción' },
+  { type: 'bpmn:BusinessRuleTask', label: 'Regla' }
+];
+
+const GATEWAY_TYPES = [
+  { type: 'bpmn:ExclusiveGateway', label: 'Exclusiva (XOR)' },
+  { type: 'bpmn:ParallelGateway', label: 'Paralela (AND)' },
+  { type: 'bpmn:InclusiveGateway', label: 'Inclusiva (OR)' },
+  { type: 'bpmn:EventBasedGateway', label: 'Por Eventos' }
+];
+
+const EVENT_TYPES = [
+  { type: 'bpmn:StartEvent', label: 'Inicio' },
+  { type: 'bpmn:IntermediateThrowEvent', label: 'Intermedio' },
+  { type: 'bpmn:EndEvent', label: 'Fin' },
+  { type: 'bpmn:StartEvent', eventDefinitionType: 'bpmn:MessageEventDefinition', label: 'Inicio Mensaje' },
+  { type: 'bpmn:StartEvent', eventDefinitionType: 'bpmn:TimerEventDefinition', label: 'Inicio Tiempo' },
+  { type: 'bpmn:EndEvent', eventDefinitionType: 'bpmn:ErrorEventDefinition', label: 'Fin Error' }
+];
+
+const ELEMENT_COLORS = [
+  { label: 'Default', fill: '#ffffff', stroke: '#1e293b' },
+  { label: 'Azul', fill: '#e0f2fe', stroke: '#0284c7' },
+  { label: 'Verde', fill: '#dcfce7', stroke: '#15803d' },
+  { label: 'Ámbar', fill: '#fef3c7', stroke: '#b45309' },
+  { label: 'Rojo', fill: '#fee2e2', stroke: '#b91c1c' },
+  { label: 'Morado', fill: '#f3e8ff', stroke: '#7e22ce' }
+];
+
+const TYPE_LABELS_ES: Record<string, string> = {
+  'bpmn:Task': 'Tarea Simple',
+  'bpmn:UserTask': 'Tarea de Usuario',
+  'bpmn:ManualTask': 'Tarea Manual',
+  'bpmn:ServiceTask': 'Tarea de Servicio',
+  'bpmn:ScriptTask': 'Tarea de Script',
+  'bpmn:SendTask': 'Tarea de Envío',
+  'bpmn:ReceiveTask': 'Tarea de Recepción',
+  'bpmn:BusinessRuleTask': 'Regla de Negocio',
+  'bpmn:ExclusiveGateway': 'Compuerta Exclusiva (XOR)',
+  'bpmn:ParallelGateway': 'Compuerta Paralela (AND)',
+  'bpmn:InclusiveGateway': 'Compuerta Inclusiva (OR)',
+  'bpmn:EventBasedGateway': 'Compuerta por Eventos',
+  'bpmn:StartEvent': 'Evento de Inicio',
+  'bpmn:EndEvent': 'Evento de Fin',
+  'bpmn:IntermediateThrowEvent': 'Evento Intermedio',
+  'bpmn:SequenceFlow': 'Flujo de Secuencia',
+  'bpmn:Participant': 'Pool / Participante',
+  'bpmn:Lane': 'Carril / Rol'
+};
 
 const MCP_SNIPPET = `{
   "mcpServers": {
@@ -395,6 +453,55 @@ export default function App() {
     [issues]
   );
 
+  const handleNewBlankDiagram = async () => {
+    const blankTpl = BPMN_TEMPLATES.find((t) => t.key === 'blank') || BPMN_TEMPLATES[0];
+    const title = 'Nuevo Proceso';
+    setProcessName(title);
+    processNameRef.current = title;
+    setSpecJson(JSON.stringify(blankTpl.spec, null, 2));
+    setSpecError('');
+    await importXml(generateBpmnXml(blankTpl.spec));
+    await syncAnalysis(true);
+    notify('Nuevo diagrama en blanco creado');
+  };
+
+  const handleReplaceType = (targetType: string, eventDefinitionType?: string) => {
+    if (!selected || !modelerRef.current) return;
+    try {
+      const modeler = modelerRef.current;
+      const bpmnReplace = modeler.get('bpmnReplace');
+      const selection = modeler.get('selection');
+      const nextEl = bpmnReplace.replaceElement(selected.rawElement, {
+        type: targetType,
+        ...(eventDefinitionType ? { eventDefinitionType } : {})
+      });
+      if (nextEl) {
+        selection.select(nextEl);
+        const bo = nextEl.businessObject;
+        setSelected({
+          id: bo.id,
+          type: bo.$type,
+          name: bo.name ?? '',
+          documentation: bo.documentation?.[0]?.text ?? '',
+          rawElement: nextEl
+        });
+      }
+      notify(`Cambiado a ${TYPE_LABELS_ES[targetType] || targetType}`);
+    } catch (err: any) {
+      notify(`No se pudo cambiar el tipo: ${err?.message ?? ''}`);
+    }
+  };
+
+  const handleSetColor = (fill: string, stroke: string) => {
+    if (!selected || !modelerRef.current) return;
+    try {
+      const modeling = modelerRef.current.get('modeling');
+      modeling.setColor([selected.rawElement], { fill, stroke });
+    } catch {
+      // ignore if element does not support colors
+    }
+  };
+
   const handleLoadTemplate = async (key: string) => {
     if (!key) return;
     const tpl = BPMN_TEMPLATES.find((t) => t.key === key);
@@ -593,6 +700,14 @@ export default function App() {
             aria-label="Nombre del proceso"
             title="Nombre del proceso"
           />
+          <button
+            className="tb-btn"
+            onClick={() => void handleNewBlankDiagram()}
+            title="Crear un nuevo diagrama en blanco"
+          >
+            <FilePlus2 size={15} />
+            Nuevo
+          </button>
           <select
             className="tb-select"
             defaultValue=""
@@ -842,9 +957,88 @@ export default function App() {
                   ) : (
                     <>
                       <div className="field-group">
-                        <span className="field-label">Tipo</span>
-                        <span className="meta-chip">{selected.type}</span>
+                        <span className="field-label">Tipo actual</span>
+                        <span className="meta-chip">
+                          {TYPE_LABELS_ES[selected.type] || selected.type}
+                        </span>
                       </div>
+
+                      {selected.type.endsWith('Task') && (
+                        <div className="field-group">
+                          <span className="field-label">Tipo de tarea (estilo Bizagi)</span>
+                          <div className="type-grid">
+                            {TASK_TYPES.map((t) => (
+                              <button
+                                key={t.type}
+                                type="button"
+                                className={`type-chip ${selected.type === t.type ? 'active' : ''}`}
+                                onClick={() => handleReplaceType(t.type)}
+                              >
+                                {t.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {selected.type.endsWith('Gateway') && (
+                        <div className="field-group">
+                          <span className="field-label">Tipo de compuerta</span>
+                          <div className="type-grid">
+                            {GATEWAY_TYPES.map((g) => (
+                              <button
+                                key={g.type}
+                                type="button"
+                                className={`type-chip ${selected.type === g.type ? 'active' : ''}`}
+                                onClick={() => handleReplaceType(g.type)}
+                              >
+                                {g.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {selected.type.endsWith('Event') && (
+                        <div className="field-group">
+                          <span className="field-label">Tipo de evento</span>
+                          <div className="type-grid">
+                            {EVENT_TYPES.map((ev) => (
+                              <button
+                                key={ev.label}
+                                type="button"
+                                className={`type-chip ${
+                                  !ev.eventDefinitionType && selected.type === ev.type ? 'active' : ''
+                                }`}
+                                onClick={() =>
+                                  handleReplaceType(ev.type, ev.eventDefinitionType)
+                                }
+                              >
+                                {ev.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {!selected.type.endsWith('Flow') && (
+                        <div className="field-group">
+                          <span className="field-label">Color del elemento</span>
+                          <div className="color-row">
+                            {ELEMENT_COLORS.map((c) => (
+                              <button
+                                key={c.label}
+                                type="button"
+                                className="color-swatch"
+                                style={{ backgroundColor: c.fill, borderColor: c.stroke }}
+                                title={c.label}
+                                onClick={() => handleSetColor(c.fill, c.stroke)}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       <div className="field-group">
                         <span className="field-label">ID</span>
                         <span className="meta-chip">{selected.id}</span>
@@ -993,6 +1187,10 @@ export default function App() {
         onSolo={() => {
           setRoomModalOpen(false);
           notify('Modo solitario activo (autoguardado local)');
+        }}
+        onNewBlankSolo={() => {
+          setRoomModalOpen(false);
+          void handleNewBlankDiagram();
         }}
         onEnterRoom={(session, room) => void handleEnterRoom(session, room)}
       />

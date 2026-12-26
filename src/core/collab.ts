@@ -122,6 +122,48 @@ export function hasAdminToken(pin: string): boolean {
   }
 }
 
+export interface RecentRoom {
+  pin: string;
+  title: string;
+  adminName: string;
+  isAdmin: boolean;
+  lastOpenedAt: number;
+}
+
+const RECENT_ROOMS_KEY = 'bpm-studio:recent-rooms:v1';
+
+export function getRecentRooms(): RecentRoom[] {
+  try {
+    const raw = localStorage.getItem(RECENT_ROOMS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecentRoom(entry: Omit<RecentRoom, 'lastOpenedAt'>): void {
+  try {
+    const cleanPin = normalizePin(entry.pin);
+    const list = getRecentRooms().filter((r) => normalizePin(r.pin) !== cleanPin);
+    list.unshift({ ...entry, pin: cleanPin, lastOpenedAt: Date.now() });
+    localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list.slice(0, 8)));
+  } catch {
+    // ignore
+  }
+}
+
+export function removeRecentRoom(pin: string): void {
+  try {
+    const cleanPin = normalizePin(pin);
+    const list = getRecentRooms().filter((r) => normalizePin(r.pin) !== cleanPin);
+    localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore
+  }
+}
+
 export async function createSharedRoom(
   title: string,
   adminName: string,
