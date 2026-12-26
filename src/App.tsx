@@ -543,8 +543,23 @@ export default function App() {
       const modeling = modeler.get('modeling');
       const selection = modeler.get('selection');
       const added = modeling.addLane(selected.rawElement, 'bottom');
-      if (added) selection.select(added);
-      notify('Nuevo carril agregado');
+      if (added) {
+        modeling.updateProperties(added, { name: 'Nueva área' });
+        selection.select(added);
+        try {
+          const directEditing = modeler.get('directEditing');
+          window.setTimeout(() => {
+            try {
+              directEditing.activate(added);
+            } catch {
+              // ignore
+            }
+          }, 40);
+        } catch {
+          // ignore
+        }
+      }
+      notify('Carril creado — escribe su nombre');
     } catch (err: any) {
       notify(`No se pudo agregar carril: ${err?.message ?? ''}`);
     }
@@ -1005,17 +1020,42 @@ export default function App() {
         <div className="canvas-wrap">
           <div ref={containerRef} className="bpmn-canvas" />
           {!presenting && <BizagiPalette modelerRef={modelerRef} />}
-          {!presenting && selected && getOptionsForElement(selected.type).length > 0 && (
+          {!presenting && selected && (
             <div className="floating-type-bar">
-              <span className="floating-type-tag">
-                {selected.name || TYPE_LABELS_ES[selected.type] || selected.id}
+              <span className="floating-type-kind">
+                {TYPE_LABELS_ES[selected.type] || selected.type.replace('bpmn:', '')}
               </span>
-              <TypeDropdown
-                elementType={selected.type}
-                eventDefinitionType={selected.eventDefinitionType}
-                onSelect={handleReplaceOption}
-                compact
+              <input
+                className="floating-name-input"
+                value={selected.name}
+                onChange={(e) => handleUpdateProp('name', e.target.value)}
+                placeholder={
+                  selected.type === 'bpmn:Lane'
+                    ? 'Nombre del área / rol…'
+                    : selected.type === 'bpmn:Participant'
+                      ? 'Nombre del pool…'
+                      : 'Nombre del elemento…'
+                }
+                aria-label="Nombre del elemento seleccionado"
               />
+              {getOptionsForElement(selected.type).length > 0 && (
+                <TypeDropdown
+                  elementType={selected.type}
+                  eventDefinitionType={selected.eventDefinitionType}
+                  onSelect={handleReplaceOption}
+                  compact
+                />
+              )}
+              {(selected.type === 'bpmn:Participant' || selected.type === 'bpmn:Lane') && (
+                <button
+                  type="button"
+                  className="floating-action-btn"
+                  onClick={handleAddLaneFromProps}
+                  title="Agregar nuevo carril abajo"
+                >
+                  + Carril
+                </button>
+              )}
             </div>
           )}
           {presenting && (

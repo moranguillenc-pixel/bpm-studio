@@ -1408,6 +1408,52 @@ select.field-input option {
   text-overflow: ellipsis;
 }
 
+.floating-type-kind {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #0284c7;
+  background: #e0f2fe;
+  padding: 3px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.floating-name-input {
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-size: 12.5px;
+  font-family: var(--font-sans);
+  color: #0f172a;
+  background: #ffffff;
+  min-width: 170px;
+  max-width: 240px;
+  outline: none;
+}
+
+.floating-name-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.16);
+}
+
+.floating-action-btn {
+  border: 1px solid rgba(14, 165, 233, 0.45);
+  background: #0ea5e9;
+  color: #ffffff;
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.floating-action-btn:hover {
+  background: #0284c7;
+}
+
 /* Auth Banner & Cloud Rooms */
 .auth-banner {
   display: flex;

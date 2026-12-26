@@ -359,18 +359,34 @@ export default function BizagiPalette({ modelerRef }: BizagiPaletteProps) {
       const selection = modeler.get('selection');
       const selected = selection.get()?.[0];
 
+      const finalizeNewLane = (added: any) => {
+        if (!added) return;
+        modeling.updateProperties(added, { name: 'Nueva área' });
+        selection.select(added);
+        try {
+          const directEditing = modeler.get('directEditing');
+          window.setTimeout(() => {
+            try {
+              directEditing.activate(added);
+            } catch {
+              // fallback: user edits in floating name input
+            }
+          }, 40);
+        } catch {
+          // ignore
+        }
+      };
+
       // 1) If a Lane is selected, add a sibling lane right below it
       if (selected && selected.type === 'bpmn:Lane') {
-        const added = modeling.addLane(selected, 'bottom');
-        if (added) selection.select(added);
+        finalizeNewLane(modeling.addLane(selected, 'bottom'));
         return;
       }
 
       // 2) If a Pool/Participant is selected, add a lane at the bottom of that pool
       const pools = registry.filter((el: any) => el.type === 'bpmn:Participant');
       if (selected && selected.type === 'bpmn:Participant') {
-        const added = modeling.addLane(selected, 'bottom');
-        if (added) selection.select(added);
+        finalizeNewLane(modeling.addLane(selected, 'bottom'));
         return;
       }
 
@@ -380,14 +396,12 @@ export default function BizagiPalette({ modelerRef }: BizagiPaletteProps) {
       const pool = pools[0];
       const directLanes = (pool.children || []).filter((c: any) => c.type === 'bpmn:Lane');
       if (directLanes.length === 0) {
-        const added = modeling.addLane(pool, 'bottom');
-        if (added) selection.select(added);
+        finalizeNewLane(modeling.addLane(pool, 'bottom'));
       } else {
         const bottomLane = directLanes.reduce((acc: any, curr: any) =>
           curr.y > acc.y ? curr : acc
         );
-        const added = modeling.addLane(bottomLane, 'bottom');
-        if (added) selection.select(added);
+        finalizeNewLane(modeling.addLane(bottomLane, 'bottom'));
       }
     } catch (err) {
       console.error('Error al agregar carril:', err);
