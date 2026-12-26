@@ -5,11 +5,13 @@ import {
   Bot,
   CheckCircle2,
   Copy,
+  Crown,
   Download,
   FileCode2,
   FileText,
   FolderOpen,
   Image as ImageIcon,
+  LogOut,
   Maximize2,
   PanelRightClose,
   PanelRightOpen,
@@ -19,10 +21,22 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Undo2,
+  Users,
   X,
   ZoomIn,
   ZoomOut
 } from 'lucide-react';
+import RoomMenuModal, { type ModalView } from './components/RoomMenuModal';
+import {
+  connectRoomRealtime,
+  formatPin,
+  normalizePin,
+  persistRoomDiagram,
+  type RoomChannelHandle,
+  type RoomParticipant,
+  type RoomRecord,
+  type RoomSession
+} from './core/collab';
 import {
   generateBpmnXml,
   generateMarkdownDoc,
@@ -92,6 +106,30 @@ export default function App() {
   const [presenting, setPresenting] = useState(false);
   const [lastSaved, setLastSaved] = useState<string | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+
+  // Collaborative room state
+  const [roomSession, setRoomSession] = useState<RoomSession | null>(null);
+  const roomSessionRef = useRef<RoomSession | null>(null);
+  const [participants, setParticipants] = useState<RoomParticipant[]>([]);
+  const [collabStatus, setCollabStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle');
+  const roomChannelRef = useRef<RoomChannelHandle | null>(null);
+  const isApplyingRemoteRef = useRef(false);
+  const remotePersistTimerRef = useRef<number | null>(null);
+
+  // Room start menu modal
+  const [roomModalOpen, setRoomModalOpen] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (window.location.hash.startsWith('#bpmn=')) return false;
+    return true;
+  });
+  const [roomModalView, setRoomModalView] = useState<ModalView>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('pin') ? 'join' : 'home';
+  });
+  const [initialPinParam] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return normalizePin(params.get('pin') || '');
+  });
   const [activeTab, setActiveTab] = useState<DrawerTab>('props');
   const [selected, setSelected] = useState<SelectedInfo | null>(null);
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
@@ -118,17 +156,46 @@ export default function App() {
       setIssues(validateBpmnXml(xml));
       const summary = generateMarkdownDoc(xml);
       setDocMarkdown(summary.markdown);
-      if (persist) {
-        if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = window.setTimeout(() => {
-          saveDiagramLocal(processNameRef.current, xml);
-          setLastSaved(
-            new Date().toLocaleTimeString('es-PE', {
-              hour: '2-digit',
-              minute: '2-digit'
-            })
-          );
-        }, 350);
+      if (persist && !isApplyingRemoteRef.current) {
+        const activeRoom = roomSessionRef.current;
+        if (activeRoom) {
+          // Real-time broadcast to teammates
+          roomChannelRef.current?.broadcastDiagram({
+            xml,
+            title: processNameRef.current,
+            senderId: activeRoom.clientId,
+            senderName: activeRoom.userName
+          });
+          // Debounced save to Postgres
+          if (remotePersistTimerRef.current) {
+            window.clearTimeout(remotePersistTimerRef.current);
+          }
+          remotePersistTimerRef.current = window.setTimeout(() => {
+            void persistRoomDiagram(activeRoom.pin, processNameRef.current, xml)
+              .then(() => {
+                setLastSaved(
+                  `Sala ${new Date().toLocaleTimeString('es-PE', {
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })}`
+                );
+              })
+              .catch(() => {
+                // Keep quiet on transient network blips
+              });
+          }, 500);
+        } else {
+          if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = window.setTimeout(() => {
+            saveDiagramLocal(processNameRef.current, xml);
+            setLastSaved(
+              new Date().toLocaleTimeString('es-PE', {
+                hour: '2-digit',
+                minute: '2-digit'
+              })
+            );
+          }, 350);
+        }
       }
     } catch {
       // Ignore transient states during import
@@ -172,6 +239,58 @@ export default function App() {
   }, [processName]);
 
   useEffect(() => {
+    roomSessionRef.current = roomSession;
+  }, [roomSession]);
+
+  // Connect / disconnect Supabase Realtime channel when roomSession changes
+  useEffect(() => {
+    if (!roomSession) {
+      roomChannelRef.current?.leave();
+      roomChannelRef.current = null;
+      setParticipants([]);
+      setCollabStatus('idle');
+      return;
+    }
+
+    const handle = connectRoomRealtime(roomSession, {
+      onRemoteDiagram: async ({ xml, title, senderName }) => {
+        const modeler = modelerRef.current;
+        if (!modeler) return;
+        isApplyingRemoteRef.current = true;
+        try {
+          if (title && title !== processNameRef.current) {
+            setProcessName(title);
+            processNameRef.current = title;
+          }
+          await modeler.importXML(xml);
+          await syncAnalysis(false);
+          setLastSaved(`Editado por ${senderName}`);
+        } catch {
+          // Ignore malformed remote frame
+        } finally {
+          window.setTimeout(() => {
+            isApplyingRemoteRef.current = false;
+          }, 80);
+        }
+      },
+      onParticipantsChange: (list) => setParticipants(list),
+      onStatusChange: (status) => setCollabStatus(status)
+    });
+
+    roomChannelRef.current = handle;
+
+    return () => {
+      handle.leave();
+      if (roomChannelRef.current === handle) {
+        roomChannelRef.current = null;
+      }
+      if (remotePersistTimerRef.current) {
+        window.clearTimeout(remotePersistTimerRef.current);
+      }
+    };
+  }, [roomSession]);
+
+  useEffect(() => {
     if (!presenting) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setPresenting(false);
@@ -197,10 +316,12 @@ export default function App() {
       const el = e.newSelection?.[0];
       if (!el || !el.businessObject) {
         setSelected(null);
+        roomChannelRef.current?.updatePresence(null, null);
         return;
       }
       const bo = el.businessObject;
       const docText = bo.documentation?.[0]?.text ?? '';
+      roomChannelRef.current?.updatePresence(bo.id, bo.name || bo.id);
       setSelected({
         id: bo.id,
         type: bo.$type,
@@ -308,7 +429,53 @@ export default function App() {
     e.target.value = '';
   };
 
+  const handleEnterRoom = async (session: RoomSession, room: RoomRecord) => {
+    setRoomModalOpen(false);
+    setProcessName(room.title);
+    processNameRef.current = room.title;
+    isApplyingRemoteRef.current = true;
+    try {
+      await importXml(room.xml, true);
+    } finally {
+      isApplyingRemoteRef.current = false;
+    }
+    setRoomSession(session);
+    const url = `${window.location.pathname}?pin=${room.pin}`;
+    window.history.replaceState(null, '', url);
+    notify(`Conectado a sala ${formatPin(room.pin)} (${session.isAdmin ? 'Admin' : 'Invitado'})`);
+  };
+
+  const handleLeaveRoom = () => {
+    setRoomSession(null);
+    window.history.replaceState(null, '', window.location.pathname);
+    notify('Saliste de la sala compartida (modo solitario)');
+  };
+
+  const handleCopyRoomInvite = async () => {
+    if (!roomSession) return;
+    const url = `${window.location.origin}${window.location.pathname}?pin=${roomSession.pin}`;
+    await handleCopy(
+      `Sala BPM Studio: ${roomSession.title}\nPIN: ${formatPin(roomSession.pin)}\nEnlace: ${url}`,
+      `PIN ${formatPin(roomSession.pin)}`
+    );
+  };
+
+  const getCurrentXml = async (): Promise<string | null> => {
+    const modeler = modelerRef.current;
+    if (!modeler) return null;
+    try {
+      const { xml } = await modeler.saveXML({ format: true });
+      return xml || null;
+    } catch {
+      return null;
+    }
+  };
+
   const handleShareLink = async () => {
+    if (roomSession) {
+      await handleCopyRoomInvite();
+      return;
+    }
     const modeler = modelerRef.current;
     if (!modeler) return;
     try {
@@ -486,6 +653,55 @@ export default function App() {
         </div>
 
         <div className="topbar-right">
+          {roomSession ? (
+            <div className="room-pill-group">
+              <button
+                className="room-pin-pill"
+                onClick={() => void handleCopyRoomInvite()}
+                title="Clic para copiar el PIN y el enlace de la sala"
+              >
+                <span className={`live-dot ${collabStatus}`} />
+                <span>PIN {formatPin(roomSession.pin)}</span>
+                <Copy size={12} />
+              </button>
+              <div className="avatar-stack" title={participants.map((p) => `${p.name}${p.isAdmin ? ' (Admin)' : ''}${p.selectedName ? ` • editando ${p.selectedName}` : ''}`).join('\n')}>
+                {participants.slice(0, 4).map((p) => (
+                  <span
+                    key={p.clientId}
+                    className="avatar-chip"
+                    style={{ backgroundColor: p.color }}
+                    title={`${p.name}${p.isAdmin ? ' (Admin)' : ''}${p.selectedName ? ` — ${p.selectedName}` : ''}`}
+                  >
+                    {p.isAdmin && <Crown size={9} className="avatar-crown" />}
+                    {p.name.slice(0, 2).toUpperCase()}
+                  </span>
+                ))}
+                {participants.length > 4 && (
+                  <span className="avatar-chip extra">+{participants.length - 4}</span>
+                )}
+              </div>
+              <button
+                className="tb-btn icon-only"
+                onClick={handleLeaveRoom}
+                title="Salir de la sala compartida"
+              >
+                <LogOut size={14} />
+              </button>
+            </div>
+          ) : (
+            <button
+              className="tb-btn room-cta"
+              onClick={() => {
+                setRoomModalView('home');
+                setRoomModalOpen(true);
+              }}
+              title="Crear sala compartida con PIN o unirse a una sala"
+            >
+              <Users size={15} />
+              Salas
+            </button>
+          )}
+          <div className="tb-divider" />
           <input
             ref={fileInputRef}
             type="file"
@@ -765,6 +981,21 @@ export default function App() {
           </aside>
         )}
       </main>
+
+      <RoomMenuModal
+        open={roomModalOpen}
+        initialView={roomModalView}
+        initialPin={initialPinParam}
+        canClose={true}
+        currentXmlGetter={getCurrentXml}
+        currentProcessName={processName}
+        onClose={() => setRoomModalOpen(false)}
+        onSolo={() => {
+          setRoomModalOpen(false);
+          notify('Modo solitario activo (autoguardado local)');
+        }}
+        onEnterRoom={(session, room) => void handleEnterRoom(session, room)}
+      />
     </div>
   );
 }

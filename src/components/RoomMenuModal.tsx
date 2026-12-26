@@ -1,0 +1,427 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Crown,
+  Link2,
+  Loader2,
+  LogIn,
+  PlusCircle,
+  User,
+  Users,
+  X
+} from 'lucide-react';
+import {
+  createSharedRoom,
+  formatPin,
+  getClientId,
+  getSavedUserName,
+  hasAdminToken,
+  isSupabaseConfigured,
+  joinSharedRoom,
+  normalizePin,
+  pickUserColor,
+  saveUserName,
+  type RoomRecord,
+  type RoomSession
+} from '../core/collab';
+import { generateBpmnXml } from '../core/bpmnEngine.mjs';
+import { BPMN_TEMPLATES } from '../core/templates.mjs';
+
+export type ModalView = 'home' | 'create' | 'join' | 'created';
+
+interface RoomMenuModalProps {
+  open: boolean;
+  initialView?: ModalView;
+  initialPin?: string;
+  canClose: boolean;
+  currentXmlGetter: () => Promise<string | null>;
+  currentProcessName: string;
+  onClose: () => void;
+  onSolo: () => void;
+  onEnterRoom: (session: RoomSession, room: RoomRecord) => void;
+}
+
+export default function RoomMenuModal({
+  open,
+  initialView = 'home',
+  initialPin = '',
+  canClose,
+  currentXmlGetter,
+  currentProcessName,
+  onClose,
+  onSolo,
+  onEnterRoom
+}: RoomMenuModalProps) {
+  const [view, setView] = useState<ModalView>(initialView);
+  const [userName, setUserName] = useState(() => getSavedUserName());
+  const [workTitle, setWorkTitle] = useState(currentProcessName);
+  const [templateKey, setTemplateKey] = useState<string>('ecommerce-order');
+  const [pinInput, setPinInput] = useState(initialPin ? formatPin(initialPin) : '');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [createdData, setCreatedData] = useState<{
+    session: RoomSession;
+    room: RoomRecord;
+  } | null>(null);
+  const [copied, setCopied] = useState<'pin' | 'link' | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setView(initialView);
+    setError('');
+    setCreatedData(null);
+    setWorkTitle(currentProcessName || 'Nuevo Proceso');
+    if (initialPin) {
+      setPinInput(formatPin(initialPin));
+    }
+  }, [open, initialView, initialPin, currentProcessName]);
+
+  if (!open) return null;
+
+  const copyText = async (text: string, kind: 'pin' | 'link') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(kind);
+      window.setTimeout(() => setCopied(null), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (!userName.trim()) {
+      setError('Escribe tu nombre (Admin).');
+      return;
+    }
+    if (!workTitle.trim()) {
+      setError('Escribe el nombre del trabajo o proceso.');
+      return;
+    }
+    setLoading(true);
+    try {
+      let xml: string;
+      if (templateKey === '__current__') {
+        const current = await currentXmlGetter();
+        xml = current || generateBpmnXml(BPMN_TEMPLATES[0].spec);
+      } else {
+        const tpl = BPMN_TEMPLATES.find((t) => t.key === templateKey) || BPMN_TEMPLATES[0];
+        xml = generateBpmnXml({
+          ...tpl.spec,
+          name: workTitle.trim()
+        });
+      }
+
+      const room = await createSharedRoom(workTitle.trim(), userName.trim(), xml);
+      const clientId = getClientId();
+      const session: RoomSession = {
+        pin: room.pin,
+        title: room.title,
+        adminName: room.admin_name,
+        userName: userName.trim(),
+        isAdmin: true,
+        clientId,
+        color: pickUserColor(clientId)
+      };
+      setCreatedData({ session, room });
+      setView('created');
+    } catch (err: any) {
+      setError(err?.message ?? 'No se pudo crear la sala.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleJoinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (!userName.trim()) {
+      setError('Escribe tu nombre para que tu equipo te vea en la sala.');
+      return;
+    }
+    const cleanPin = normalizePin(pinInput);
+    if (cleanPin.length !== 6) {
+      setError('Ingresa el PIN de 6 caracteres (ej. K7M-9P2).');
+      return;
+    }
+    setLoading(true);
+    try {
+      const room = await joinSharedRoom(cleanPin);
+      saveUserName(userName.trim());
+      const clientId = getClientId();
+      const session: RoomSession = {
+        pin: room.pin,
+        title: room.title,
+        adminName: room.admin_name,
+        userName: userName.trim(),
+        isAdmin: hasAdminToken(room.pin),
+        clientId,
+        color: pickUserColor(clientId)
+      };
+      onEnterRoom(session, room);
+    } catch (err: any) {
+      setError(err?.message ?? 'No se pudo unir a la sala.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const shareUrl = createdData
+    ? `${window.location.origin}${window.location.pathname}?pin=${createdData.room.pin}`
+    : '';
+
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true">
+      <div className="modal-card">
+        <div className="modal-header">
+          <div className="modal-brand">
+            <div className="brand-mark">BP</div>
+            <div>
+              <h2>BPM Studio</h2>
+              <p>Modelador BPMN 2.0 compatible con Bizagi • Tiempo real</p>
+            </div>
+          </div>
+          {canClose && (
+            <button className="modal-close" onClick={onClose} title="Cerrar">
+              <X size={16} />
+            </button>
+          )}
+        </div>
+
+        {view === 'home' && (
+          <div className="modal-body">
+            <p className="modal-lead">¿Cómo quieres trabajar hoy?</p>
+            <div className="mode-grid">
+              <button
+                className="mode-card highlight"
+                disabled={!isSupabaseConfigured}
+                onClick={() => {
+                  setError('');
+                  setView('create');
+                }}
+              >
+                <div className="mode-icon blue">
+                  <PlusCircle size={20} />
+                </div>
+                <div className="mode-text">
+                  <strong>Crear sala compartida</strong>
+                  <span>Eres Admin, pones nombre al trabajo y recibes un PIN para tu equipo.</span>
+                </div>
+              </button>
+
+              <button
+                className="mode-card"
+                disabled={!isSupabaseConfigured}
+                onClick={() => {
+                  setError('');
+                  setView('join');
+                }}
+              >
+                <div className="mode-icon green">
+                  <LogIn size={20} />
+                </div>
+                <div className="mode-text">
+                  <strong>Unirse a una sala</strong>
+                  <span>Ingresa el PIN de 6 caracteres que te pasó el administrador.</span>
+                </div>
+              </button>
+
+              <button className="mode-card" onClick={onSolo}>
+                <div className="mode-icon slate">
+                  <User size={20} />
+                </div>
+                <div className="mode-text">
+                  <strong>Modo solitario</strong>
+                  <span>Trabaja directo en tu navegador con autoguardado local.</span>
+                </div>
+              </button>
+            </div>
+            {!isSupabaseConfigured && (
+              <div className="modal-error">
+                Supabase no está configurado en este entorno; solo está disponible el modo solitario.
+              </div>
+            )}
+          </div>
+        )}
+
+        {view === 'create' && (
+          <form className="modal-body" onSubmit={handleCreateSubmit}>
+            <div className="modal-step-title">
+              <Crown size={15} color="#f59e0b" />
+              <span>Crear sala compartida (Admin)</span>
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="room-admin-name">
+                Tu nombre (Admin)
+              </label>
+              <input
+                id="room-admin-name"
+                className="field-input"
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+                placeholder="Ej. Carlos Morán"
+                autoFocus
+                maxLength={80}
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="room-work-title">
+                Nombre del trabajo / proceso
+              </label>
+              <input
+                id="room-work-title"
+                className="field-input"
+                value={workTitle}
+                onChange={(e) => setWorkTitle(e.target.value)}
+                placeholder="Ej. Proceso de Matrícula TECSUP"
+                maxLength={160}
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="room-template">
+                Diagrama inicial
+              </label>
+              <select
+                id="room-template"
+                className="field-input"
+                value={templateKey}
+                onChange={(e) => setTemplateKey(e.target.value)}
+              >
+                <option value="__current__">Usar el diagrama actual del lienzo</option>
+                {BPMN_TEMPLATES.map((t) => (
+                  <option key={t.key} value={t.key}>
+                    Plantilla: {t.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {error && <div className="modal-error">{error}</div>}
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="panel-btn"
+                onClick={() => setView('home')}
+                disabled={loading}
+              >
+                Volver
+              </button>
+              <button type="submit" className="panel-btn primary" disabled={loading}>
+                {loading ? <Loader2 size={14} className="spin" /> : <Users size={14} />}
+                {loading ? 'Creando sala…' : 'Crear y generar PIN'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {view === 'created' && createdData && (
+          <div className="modal-body">
+            <div className="modal-step-title">
+              <Check size={16} color="#059669" />
+              <span>¡Sala lista! Comparte este PIN con tu equipo</span>
+            </div>
+
+            <div className="pin-hero">
+              <span className="pin-hero-label">PIN DE LA SALA</span>
+              <div className="pin-hero-code">{formatPin(createdData.room.pin)}</div>
+              <span className="pin-hero-meta">
+                {createdData.room.title} • Admin: {createdData.room.admin_name}
+              </span>
+            </div>
+
+            <div className="btn-row">
+              <button
+                type="button"
+                className="panel-btn"
+                style={{ flex: 1 }}
+                onClick={() => void copyText(formatPin(createdData.room.pin), 'pin')}
+              >
+                {copied === 'pin' ? <Check size={14} /> : <Copy size={14} />}
+                {copied === 'pin' ? 'PIN copiado' : 'Copiar PIN'}
+              </button>
+              <button
+                type="button"
+                className="panel-btn"
+                style={{ flex: 1 }}
+                onClick={() => void copyText(shareUrl, 'link')}
+              >
+                {copied === 'link' ? <Check size={14} /> : <Link2 size={14} />}
+                {copied === 'link' ? 'Enlace copiado' : 'Copiar enlace directo'}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="panel-btn primary"
+              style={{ width: '100%', padding: '10px 14px' }}
+              onClick={() => onEnterRoom(createdData.session, createdData.room)}
+            >
+              Entrar a trabajar ahora
+            </button>
+          </div>
+        )}
+
+        {view === 'join' && (
+          <form className="modal-body" onSubmit={handleJoinSubmit}>
+            <div className="modal-step-title">
+              <LogIn size={15} color="#059669" />
+              <span>Unirse a una sala compartida</span>
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="join-user-name">
+                Tu nombre
+              </label>
+              <input
+                id="join-user-name"
+                className="field-input"
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+                placeholder="Ej. María López"
+                autoFocus
+                maxLength={80}
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="join-pin">
+                PIN de la sala
+              </label>
+              <input
+                id="join-pin"
+                className="field-input pin-input"
+                value={pinInput}
+                onChange={(e) => setPinInput(formatPin(e.target.value))}
+                placeholder="ABC-123"
+                maxLength={7}
+              />
+            </div>
+
+            {error && <div className="modal-error">{error}</div>}
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="panel-btn"
+                onClick={() => setView('home')}
+                disabled={loading}
+              >
+                Volver
+              </button>
+              <button type="submit" className="panel-btn primary" disabled={loading}>
+                {loading ? <Loader2 size={14} className="spin" /> : <LogIn size={14} />}
+                {loading ? 'Conectando…' : 'Unirse a la sala'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
