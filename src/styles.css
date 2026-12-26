@@ -215,6 +215,106 @@ body,
   color: #fff;
 }
 
+/* Multi-diagram Sheet Tab Bar */
+.sheet-bar {
+  height: 36px;
+  background: #f1f5f9;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  scrollbar-width: none;
+}
+
+.sheet-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.sheet-tab {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.sheet-tab:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.sheet-tab.active {
+  background: #ffffff;
+  border-color: var(--border);
+  color: #0284c7;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.sheet-rename-input {
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 12px;
+  font-family: var(--font-sans);
+  color: #0f172a;
+  background: #ffffff;
+  width: 130px;
+  outline: none;
+}
+
+.sheet-close {
+  border: none;
+  background: transparent;
+  color: #64748b;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+
+.sheet-close:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.sheet-add-btn {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px dashed #94a3b8;
+  background: transparent;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  margin-left: 4px;
+}
+
+.sheet-add-btn:hover {
+  border-color: var(--accent);
+  color: #0284c7;
+  background: #e0f2fe;
+}
+
 /* Main Workspace */
 .workspace {
   flex: 1;

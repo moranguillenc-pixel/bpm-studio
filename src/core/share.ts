@@ -6,9 +6,17 @@
 const STORAGE_KEY = 'bpm-studio:last-diagram:v1';
 const HASH_PREFIX = '#bpmn=';
 
+export interface StoredSheet {
+  id: string;
+  name: string;
+  xml: string;
+}
+
 export interface SavedDiagram {
   name: string;
   xml: string;
+  sheets?: StoredSheet[];
+  activeSheetId?: string;
   updatedAt: number;
 }
 
@@ -77,9 +85,14 @@ export async function decodeDiagramFromHash(
   return { name: parsed.name, xml: parsed.xml };
 }
 
-export function saveDiagramLocal(name: string, xml: string): void {
+export function saveDiagramLocal(
+  name: string,
+  xml: string,
+  sheets?: StoredSheet[],
+  activeSheetId?: string
+): void {
   try {
-    const entry: SavedDiagram = { name, xml, updatedAt: Date.now() };
+    const entry: SavedDiagram = { name, xml, sheets, activeSheetId, updatedAt: Date.now() };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(entry));
   } catch {
     // Ignore storage quota errors

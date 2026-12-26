@@ -23,6 +23,12 @@ function getClient(): SupabaseClient {
   return client;
 }
 
+export interface DiagramSheet {
+  id: string;
+  name: string;
+  xml: string;
+}
+
 export interface RoomRecord {
   id: string;
   pin: string;
@@ -30,6 +36,7 @@ export interface RoomRecord {
   admin_name: string;
   admin_token?: string;
   xml: string;
+  sheets?: DiagramSheet[] | null;
   version: number;
   updated_at: string;
 }
@@ -316,8 +323,32 @@ export async function persistRoomDiagram(
   return data as { version: number; updated_at: string };
 }
 
+export async function persistRoomSheets(
+  pin: string,
+  title: string,
+  xml: string,
+  sheets: DiagramSheet[]
+): Promise<{ version: number; updated_at: string }> {
+  const sb = getClient();
+  const { data, error } = await sb.rpc('update_room_sheets', {
+    p_pin: normalizePin(pin),
+    p_title: title,
+    p_xml: xml,
+    p_sheets: sheets
+  });
+  if (error) throw new Error(error.message);
+  return data as { version: number; updated_at: string };
+}
+
 export interface RoomChannelHandle {
-  broadcastDiagram: (payload: { xml: string; title: string; senderId: string; senderName: string }) => void;
+  broadcastDiagram: (payload: {
+    xml: string;
+    title: string;
+    sheets?: DiagramSheet[];
+    activeSheetId?: string;
+    senderId: string;
+    senderName: string;
+  }) => void;
   updatePresence: (selectedId: string | null, selectedName: string | null) => void;
   leave: () => void;
 }
@@ -325,7 +356,13 @@ export interface RoomChannelHandle {
 export function connectRoomRealtime(
   session: RoomSession,
   callbacks: {
-    onRemoteDiagram: (payload: { xml: string; title: string; senderName: string }) => void;
+    onRemoteDiagram: (payload: {
+      xml: string;
+      title: string;
+      sheets?: DiagramSheet[];
+      activeSheetId?: string;
+      senderName: string;
+    }) => void;
     onParticipantsChange: (participants: RoomParticipant[]) => void;
     onStatusChange: (status: 'connecting' | 'connected' | 'error') => void;
   }
@@ -364,6 +401,9 @@ export function connectRoomRealtime(
         callbacks.onRemoteDiagram({
           xml: payload.xml,
           title: typeof payload.title === 'string' ? payload.title : session.title,
+          sheets: Array.isArray(payload.sheets) ? (payload.sheets as DiagramSheet[]) : undefined,
+          activeSheetId:
+            typeof payload.activeSheetId === 'string' ? payload.activeSheetId : undefined,
           senderName: typeof payload.senderName === 'string' ? payload.senderName : 'Compañero'
         });
       }

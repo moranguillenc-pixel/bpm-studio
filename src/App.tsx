@@ -17,6 +17,7 @@ import {
   Maximize2,
   PanelRightClose,
   PanelRightOpen,
+  Plus,
   Presentation,
   Redo2,
   Share2,
@@ -38,8 +39,9 @@ import {
   getCurrentUser,
   normalizePin,
   onAuthStateChange,
-  persistRoomDiagram,
+  persistRoomSheets,
   type AuthUserSummary,
+  type DiagramSheet,
   type RoomChannelHandle,
   type RoomParticipant,
   type RoomRecord,
@@ -150,6 +152,16 @@ export default function App() {
   const [lastSaved, setLastSaved] = useState<string | null>(null);
   const saveTimerRef = useRef<number | null>(null);
 
+  // Multi-diagram tabs (sheets)
+  const [sheets, setSheets] = useState<DiagramSheet[]>(() => [
+    { id: 'sheet-1', name: 'Diagrama 1', xml: '' }
+  ]);
+  const [activeSheetId, setActiveSheetId] = useState('sheet-1');
+  const sheetsRef = useRef<DiagramSheet[]>([{ id: 'sheet-1', name: 'Diagrama 1', xml: '' }]);
+  const activeSheetIdRef = useRef('sheet-1');
+  const [editingSheetId, setEditingSheetId] = useState<string | null>(null);
+  const [editingSheetName, setEditingSheetName] = useState('');
+
   // Collaborative room state
   const [authUser, setAuthUser] = useState<AuthUserSummary | null>(null);
   const [roomSession, setRoomSession] = useState<RoomSession | null>(null);
@@ -201,22 +213,37 @@ export default function App() {
       setIssues(validateBpmnXml(xml));
       const summary = generateMarkdownDoc(xml);
       setDocMarkdown(summary.markdown);
+      // Update active sheet XML snapshot
+      const currentSheetId = activeSheetIdRef.current;
+      const nextSheets = sheetsRef.current.map((s) =>
+        s.id === currentSheetId ? { ...s, xml } : s
+      );
+      sheetsRef.current = nextSheets;
+
       if (persist && !isApplyingRemoteRef.current) {
+        setSheets(nextSheets);
         const activeRoom = roomSessionRef.current;
         if (activeRoom) {
           // Real-time broadcast to teammates
           roomChannelRef.current?.broadcastDiagram({
             xml,
             title: processNameRef.current,
+            sheets: nextSheets,
+            activeSheetId: currentSheetId,
             senderId: activeRoom.clientId,
             senderName: activeRoom.userName
           });
-          // Debounced save to Postgres
+          // Debounced save to Postgres (saves both active xml & all tabs)
           if (remotePersistTimerRef.current) {
             window.clearTimeout(remotePersistTimerRef.current);
           }
           remotePersistTimerRef.current = window.setTimeout(() => {
-            void persistRoomDiagram(activeRoom.pin, processNameRef.current, xml)
+            void persistRoomSheets(
+              activeRoom.pin,
+              processNameRef.current,
+              xml,
+              nextSheets
+            )
               .then(() => {
                 setLastSaved(
                   `Sala ${new Date().toLocaleTimeString('es-PE', {
@@ -232,7 +259,7 @@ export default function App() {
         } else {
           if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
           saveTimerRef.current = window.setTimeout(() => {
-            saveDiagramLocal(processNameRef.current, xml);
+            saveDiagramLocal(processNameRef.current, xml, nextSheets, currentSheetId);
             setLastSaved(
               new Date().toLocaleTimeString('es-PE', {
                 hour: '2-digit',
@@ -282,6 +309,14 @@ export default function App() {
   useEffect(() => {
     processNameRef.current = processName;
   }, [processName]);
+
+  useEffect(() => {
+    sheetsRef.current = sheets;
+  }, [sheets]);
+
+  useEffect(() => {
+    activeSheetIdRef.current = activeSheetId;
+  }, [activeSheetId]);
 
   useEffect(() => {
     roomSessionRef.current = roomSession;
@@ -346,7 +381,7 @@ export default function App() {
     }
 
     const handle = connectRoomRealtime(roomSession, {
-      onRemoteDiagram: async ({ xml, title, senderName }) => {
+      onRemoteDiagram: async ({ xml, title, sheets: remoteSheets, activeSheetId: remoteActiveId, senderName }) => {
         const modeler = modelerRef.current;
         if (!modeler) return;
         isApplyingRemoteRef.current = true;
@@ -354,6 +389,14 @@ export default function App() {
           if (title && title !== processNameRef.current) {
             setProcessName(title);
             processNameRef.current = title;
+          }
+          if (Array.isArray(remoteSheets) && remoteSheets.length > 0) {
+            sheetsRef.current = remoteSheets;
+            setSheets(remoteSheets);
+          }
+          if (remoteActiveId && remoteActiveId !== activeSheetIdRef.current) {
+            activeSheetIdRef.current = remoteActiveId;
+            setActiveSheetId(remoteActiveId);
           }
           await modeler.importXML(xml);
           await syncAnalysis(false);
@@ -456,11 +499,34 @@ export default function App() {
       if (local && !cancelled) {
         setProcessName(local.name || DEFAULT_TEMPLATE.spec.name);
         processNameRef.current = local.name || DEFAULT_TEMPLATE.spec.name;
-        await importXml(local.xml, true, () => cancelled);
+        if (Array.isArray(local.sheets) && local.sheets.length > 0) {
+          sheetsRef.current = local.sheets;
+          setSheets(local.sheets);
+          const targetId =
+            local.activeSheetId && local.sheets.some((s) => s.id === local.activeSheetId)
+              ? local.activeSheetId
+              : local.sheets[0].id;
+          activeSheetIdRef.current = targetId;
+          setActiveSheetId(targetId);
+          const targetSheet = local.sheets.find((s) => s.id === targetId) || local.sheets[0];
+          await importXml(targetSheet.xml || local.xml, true, () => cancelled);
+        } else {
+          const single: DiagramSheet[] = [{ id: 'sheet-1', name: 'Diagrama 1', xml: local.xml }];
+          sheetsRef.current = single;
+          setSheets(single);
+          activeSheetIdRef.current = 'sheet-1';
+          setActiveSheetId('sheet-1');
+          await importXml(local.xml, true, () => cancelled);
+        }
         return;
       }
 
       const initialXml = generateBpmnXml(DEFAULT_TEMPLATE.spec);
+      const initSheets: DiagramSheet[] = [{ id: 'sheet-1', name: 'Diagrama 1', xml: initialXml }];
+      sheetsRef.current = initSheets;
+      setSheets(initSheets);
+      activeSheetIdRef.current = 'sheet-1';
+      setActiveSheetId('sheet-1');
       await importXml(initialXml, true, () => cancelled);
     };
 
@@ -653,13 +719,115 @@ export default function App() {
     e.target.value = '';
   };
 
+  const persistSheetsSnapshot = (nextSheets: DiagramSheet[], nextActiveId: string, xml: string) => {
+    sheetsRef.current = nextSheets;
+    activeSheetIdRef.current = nextActiveId;
+    setSheets(nextSheets);
+    setActiveSheetId(nextActiveId);
+    const activeRoom = roomSessionRef.current;
+    if (activeRoom) {
+      roomChannelRef.current?.broadcastDiagram({
+        xml,
+        title: processNameRef.current,
+        sheets: nextSheets,
+        activeSheetId: nextActiveId,
+        senderId: activeRoom.clientId,
+        senderName: activeRoom.userName
+      });
+      void persistRoomSheets(activeRoom.pin, processNameRef.current, xml, nextSheets).catch(() => {});
+    } else {
+      saveDiagramLocal(processNameRef.current, xml, nextSheets, nextActiveId);
+    }
+  };
+
+  const handleSelectSheet = async (sheetId: string) => {
+    if (sheetId === activeSheetIdRef.current) return;
+    const currentXml = await getCurrentXml();
+    const updated = sheetsRef.current.map((s) =>
+      s.id === activeSheetIdRef.current && currentXml ? { ...s, xml: currentXml } : s
+    );
+    const target = updated.find((s) => s.id === sheetId);
+    if (!target) return;
+    sheetsRef.current = updated;
+    activeSheetIdRef.current = target.id;
+    setSheets(updated);
+    setActiveSheetId(target.id);
+    isApplyingRemoteRef.current = true;
+    try {
+      await importXml(target.xml, true);
+    } finally {
+      isApplyingRemoteRef.current = false;
+    }
+  };
+
+  const handleAddSheet = async () => {
+    const currentXml = await getCurrentXml();
+    const savedCurrent = sheetsRef.current.map((s) =>
+      s.id === activeSheetIdRef.current && currentXml ? { ...s, xml: currentXml } : s
+    );
+    const nextNum = savedCurrent.length + 1;
+    const blankTpl = BPMN_TEMPLATES.find((t) => t.key === 'blank') || BPMN_TEMPLATES[0];
+    const newId = `sheet-${Date.now()}`;
+    const newName = `Diagrama ${nextNum}`;
+    const newXml = generateBpmnXml({
+      ...blankTpl.spec,
+      id: `Sheet_${Date.now()}`,
+      name: newName
+    });
+    const nextSheets = [...savedCurrent, { id: newId, name: newName, xml: newXml }];
+    isApplyingRemoteRef.current = true;
+    try {
+      await importXml(newXml, true);
+    } finally {
+      isApplyingRemoteRef.current = false;
+    }
+    persistSheetsSnapshot(nextSheets, newId, newXml);
+    notify(`Pestaña "${newName}" agregada`);
+  };
+
+  const handleCommitRenameSheet = async () => {
+    if (!editingSheetId) return;
+    const clean = editingSheetName.trim();
+    const id = editingSheetId;
+    setEditingSheetId(null);
+    if (!clean) return;
+    const nextSheets = sheetsRef.current.map((s) =>
+      s.id === id ? { ...s, name: clean } : s
+    );
+    const xml = (await getCurrentXml()) || nextSheets.find((s) => s.id === activeSheetIdRef.current)?.xml || '';
+    persistSheetsSnapshot(nextSheets, activeSheetIdRef.current, xml);
+  };
+
+  const handleDeleteSheet = async (sheetId: string) => {
+    if (sheetsRef.current.length <= 1) return;
+    const remaining = sheetsRef.current.filter((s) => s.id !== sheetId);
+    const nextActive =
+      sheetId === activeSheetIdRef.current ? remaining[0] : remaining.find((s) => s.id === activeSheetIdRef.current) || remaining[0];
+    isApplyingRemoteRef.current = true;
+    try {
+      await importXml(nextActive.xml, true);
+    } finally {
+      isApplyingRemoteRef.current = false;
+    }
+    persistSheetsSnapshot(remaining, nextActive.id, nextActive.xml);
+    notify('Pestaña eliminada');
+  };
+
   const handleEnterRoom = async (session: RoomSession, room: RoomRecord) => {
     setRoomModalOpen(false);
     setProcessName(room.title);
     processNameRef.current = room.title;
+    const incomingSheets: DiagramSheet[] =
+      Array.isArray(room.sheets) && room.sheets.length > 0
+        ? room.sheets
+        : [{ id: 'sheet-1', name: 'Diagrama 1', xml: room.xml }];
+    sheetsRef.current = incomingSheets;
+    activeSheetIdRef.current = incomingSheets[0].id;
+    setSheets(incomingSheets);
+    setActiveSheetId(incomingSheets[0].id);
     isApplyingRemoteRef.current = true;
     try {
-      await importXml(room.xml, true);
+      await importXml(incomingSheets[0].xml || room.xml, true);
     } finally {
       isApplyingRemoteRef.current = false;
     }
@@ -1056,6 +1224,68 @@ export default function App() {
           </button>
         </div>
       </header>
+      )}
+
+      {!presenting && (
+        <div className="sheet-bar" role="tablist" aria-label="Diagramas del proyecto">
+          {sheets.map((sheet) => {
+            const isActive = sheet.id === activeSheetId;
+            const isEditing = editingSheetId === sheet.id;
+            return (
+              <div
+                key={sheet.id}
+                role="tab"
+                aria-selected={isActive}
+                className={`sheet-tab ${isActive ? 'active' : ''}`}
+                onClick={() => void handleSelectSheet(sheet.id)}
+                onDoubleClick={() => {
+                  setEditingSheetId(sheet.id);
+                  setEditingSheetName(sheet.name);
+                }}
+                title="Clic para cambiar • Doble clic para renombrar"
+              >
+                {isEditing ? (
+                  <input
+                    className="sheet-rename-input"
+                    value={editingSheetName}
+                    autoFocus
+                    onChange={(e) => setEditingSheetName(e.target.value)}
+                    onBlur={() => void handleCommitRenameSheet()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleCommitRenameSheet();
+                      if (e.key === 'Escape') setEditingSheetId(null);
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                ) : (
+                  <span>{sheet.name}</span>
+                )}
+                {sheets.length > 1 && !isEditing && (
+                  <button
+                    type="button"
+                    className="sheet-close"
+                    title="Eliminar esta pestaña"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDeleteSheet(sheet.id);
+                    }}
+                  >
+                    <X size={11} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            className="sheet-add-btn"
+            onClick={() => void handleAddSheet()}
+            title="Agregar otra pestaña de diagrama dentro del mismo trabajo"
+          >
+            <Plus size={13} />
+            Nueva pestaña
+          </button>
+        </div>
       )}
 
       <main className="workspace">
