@@ -27,6 +27,7 @@ import {
   ZoomIn,
   ZoomOut
 } from 'lucide-react';
+import BizagiPalette from './components/BizagiPalette';
 import RoomMenuModal, { type ModalView } from './components/RoomMenuModal';
 import TypeDropdown from './components/TypeDropdown';
 import { getOptionsForElement, type BpmnTypeOption } from './core/bpmnCatalog';
@@ -875,6 +876,7 @@ export default function App() {
       <main className="workspace">
         <div className="canvas-wrap">
           <div ref={containerRef} className="bpmn-canvas" />
+          {!presenting && <BizagiPalette modelerRef={modelerRef} />}
           {!presenting && selected && getOptionsForElement(selected.type).length > 0 && (
             <div className="floating-type-bar">
               <span className="floating-type-tag">
