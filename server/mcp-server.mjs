@@ -18,7 +18,7 @@ import { BPMN_TEMPLATES } from '../src/core/templates.mjs';
 
 const SERVER_INFO = {
   name: 'bpm-studio-mcp',
-  version: '0.2.0'
+  version: '0.3.0'
 };
 
 const SUPABASE_URL =
@@ -98,6 +98,33 @@ const TOOLS = [
         }
       },
       required: ['spec']
+    }
+  },
+  {
+    name: 'create_room_and_push',
+    description:
+      'Crea automáticamente una nueva sala compartida en BPM Studio, sube el diagrama BPMN 2.0 y devuelve el PIN y el enlace directo listo para abrir o compartir.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: {
+          type: 'string',
+          description: 'Nombre del trabajo o proceso.'
+        },
+        adminName: {
+          type: 'string',
+          description: 'Nombre del administrador (por defecto: "Carlos").'
+        },
+        spec: {
+          type: 'object',
+          description: 'Especificación JSON del proceso (si no se envía xml).'
+        },
+        xml: {
+          type: 'string',
+          description: 'XML BPMN 2.0 directo (alternativa a spec).'
+        }
+      },
+      required: ['title']
     }
   },
   {
@@ -224,6 +251,46 @@ async function callTool(name, args = {}) {
                 issues,
                 xmlBytes: Buffer.byteLength(xml, 'utf8'),
                 xml: savedTo ? undefined : xml
+              },
+              null,
+              2
+            )
+          }
+        ]
+      };
+    }
+
+    case 'create_room_and_push': {
+      const title = String(args.title || args.spec?.name || 'Nuevo Proceso').trim();
+      const adminName = String(args.adminName || 'Carlos').trim();
+      const xml = args.xml ? String(args.xml) : generateBpmnXml(args.spec);
+      const issues = validateBpmnXml(xml);
+
+      const created = await supabaseRpc('create_room', {
+        p_title: title,
+        p_admin_name: adminName,
+        p_xml: xml
+      });
+
+      const formattedPin =
+        created.pin.length === 6
+          ? `${created.pin.slice(0, 3)}-${created.pin.slice(3)}`
+          : created.pin;
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                ok: true,
+                pin: formattedPin,
+                rawPin: created.pin,
+                title: created.title,
+                admin_name: created.admin_name,
+                url: `https://bpm-studio-jade.vercel.app/?pin=${created.pin}`,
+                issueCount: issues.length,
+                issues
               },
               null,
               2
