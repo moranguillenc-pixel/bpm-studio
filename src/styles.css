@@ -321,6 +321,43 @@ body,
   background: #e0f2fe;
 }
 
+.sheet-bar-spacer {
+  flex: 1;
+  min-width: 12px;
+}
+
+.sheet-export-btn {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fffaf5;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sheet-export-btn:hover {
+  background: var(--accent-hover);
+}
+
+.sheet-export-btn.secondary {
+  background: var(--bg-panel);
+  color: var(--text-main);
+  border-color: var(--border);
+}
+
+.sheet-export-btn.secondary:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* Main Workspace */
 .workspace {
   flex: 1;

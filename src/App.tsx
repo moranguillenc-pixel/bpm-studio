@@ -899,10 +899,36 @@ export default function App() {
   const handleSaveBpmn = async () => {
     const modeler = modelerRef.current;
     if (!modeler) return;
-    const { xml } = await modeler.saveXML({ format: true });
-    if (!xml) return;
-    downloadText(`${slugify(processName)}.bpmn`, xml, 'application/xml');
-    notify('Exportado .bpmn (compatible con Bizagi Modeler)');
+    try {
+      const { xml } = await modeler.saveXML({ format: true });
+      if (!xml) return;
+      const activeSheet = sheetsRef.current.find((s) => s.id === activeSheetIdRef.current);
+      const base =
+        sheetsRef.current.length > 1 && activeSheet
+          ? `${slugify(processName)}-${slugify(activeSheet.name)}`
+          : slugify(processName);
+      downloadText(`${base}.bpmn`, xml, 'application/xml');
+      notify(`Descargado ${base}.bpmn (compatible con Bizagi Modeler)`);
+    } catch (err: any) {
+      notify(`Error al descargar .bpmn: ${err?.message ?? ''}`);
+    }
+  };
+
+  const handleSaveAllBpmn = async () => {
+    const modeler = modelerRef.current;
+    if (!modeler) return;
+    const currentXml = await getCurrentXml();
+    const allSheets = sheetsRef.current.map((s) =>
+      s.id === activeSheetIdRef.current && currentXml ? { ...s, xml: currentXml } : s
+    );
+    allSheets.forEach((sheet, idx) => {
+      if (!sheet.xml) return;
+      window.setTimeout(() => {
+        const filename = `${slugify(processName)}-${slugify(sheet.name)}.bpmn`;
+        downloadText(filename, sheet.xml, 'application/xml');
+      }, idx * 180);
+    });
+    notify(`Descargando ${allSheets.length} archivo(s) .bpmn para Bizagi`);
   };
 
   const handleExportSvg = async () => {
@@ -1297,6 +1323,28 @@ export default function App() {
             <Plus size={13} />
             Nueva pestaña
           </button>
+
+          <div className="sheet-bar-spacer" />
+
+          <button
+            type="button"
+            className="sheet-export-btn"
+            onClick={() => void handleSaveBpmn()}
+            title="Descargar la pestaña actual en formato BPMN 2.0 compatible con Bizagi Modeler"
+          >
+            <Download size={13} />
+            Descargar .bpmn
+          </button>
+          {sheets.length > 1 && (
+            <button
+              type="button"
+              className="sheet-export-btn secondary"
+              onClick={() => void handleSaveAllBpmn()}
+              title="Descargar todas las pestañas como archivos .bpmn separados"
+            >
+              Todas ({sheets.length})
+            </button>
+          )}
         </div>
       )}
 
@@ -1474,9 +1522,29 @@ export default function App() {
                         </div>
                       </div>
 
+                      <div className="btn-row">
+                        <button
+                          type="button"
+                          className="panel-btn primary"
+                          style={{ flex: 1 }}
+                          onClick={() => void handleSaveBpmn()}
+                        >
+                          <Download size={14} />
+                          Descargar .bpmn
+                        </button>
+                        <button
+                          type="button"
+                          className="panel-btn"
+                          style={{ flex: 1 }}
+                          onClick={() => void handleExportPng()}
+                        >
+                          <ImageIcon size={14} />
+                          PNG
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        className="panel-btn primary"
+                        className="panel-btn"
                         style={{ width: '100%' }}
                         onClick={() => setActiveTab('ai')}
                       >
